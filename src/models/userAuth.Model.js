@@ -21,7 +21,6 @@ const userSchema = new Schema(
     username: {
       type: String,
       lowercase: true,
-      required: true,
       trim: true,
       minlength: [3, "Username must be at least 3 characters long"],
       maxlength: [30, "Username cannot exceed 30 characters"],
@@ -39,9 +38,12 @@ const userSchema = new Schema(
       type: String,
       required: [true, "Phone number is required"],
       trim: true,
+      unique: true,
       validate: {
-        validator: (value) => /^\+?[0-9]{7,15}$/.test(value),
-        message: "Invalid phone number format",
+        validator: function (value) {
+          return /^\+?[1-9]\d{6,14}$/.test(value);
+        },
+        message: "Please enter a valid phone number (7-15 digits)",
       },
     },
     fullName: {
@@ -133,7 +135,7 @@ userSchema.methods.generateAccessToken = function () {
     },
     process.env.ACCESS_TOKEN_SECRET,
     {
-      expiresIn: process.env.ACCESS_TOKEN_EXPIRY,
+      expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN,
     }
   );
 };
@@ -146,7 +148,7 @@ userSchema.methods.generateRefreshToken = function () {
     },
     process.env.REFRESH_TOKEN_SECRET,
     {
-      expiresIn: process.env.REFRESH_TOKEN_EXPIRY,
+      expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN,
     }
   );
 };

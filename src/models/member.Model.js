@@ -2,7 +2,13 @@ import mongoose from "mongoose";
 
 const memberSchema = new mongoose.Schema(
   {
-    formNumber: {
+    userAuth: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "userAuth",
+      required: true,
+      unique: true,
+    },
+    applicationNo: {
       type: String,
       unique: true,
     },
@@ -22,10 +28,8 @@ const memberSchema = new mongoose.Schema(
       type: String,
     },
 
-    voterId: {
+    avatar: {
       type: String,
-      unique: true,
-      sparse: true,
     },
 
     fatherOrHusbandName: {
@@ -51,20 +55,6 @@ const memberSchema = new mongoose.Schema(
 
     },
 
-    constituency: {
-      //   type: mongoose.Schema.Types.ObjectId,
-      //   ref: "Constituency",
-      type: String,
-      trim: true,
-    },
-
-    pollingStation: {
-      //   type: mongoose.Schema.Types.ObjectId,
-      //   ref: "PollingStation",
-      type: String,
-      trim: true,
-    },
-
     prakoshth: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Prakoshth",
@@ -76,6 +66,12 @@ const memberSchema = new mongoose.Schema(
 
     formDate: {
       type: Date,
+    },
+    declarence:{
+      type: String,
+    },
+    ref_code: {
+      type: String
     },
 
     status: {

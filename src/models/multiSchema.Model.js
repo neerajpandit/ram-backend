@@ -14,7 +14,14 @@ const stateSchema = new mongoose.Schema({
   code: {
     type: String,
   },
-});
+      type: {
+      type: String,
+      enum: ["STATE", "UT"],
+      required: true,
+    },
+  },
+  { timestamps: true }
+);
 
 export const State = mongoose.model("State", stateSchema);
 

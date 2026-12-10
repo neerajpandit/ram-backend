@@ -1,69 +1,115 @@
 
+import "dotenv/config";
+
+import http from "node:http";
 import { app } from "./src/app.js";
 import connectDB from "./src/database/dbConnection.js";
-import http from "http";
-import https from "https";
-import fs from "fs";
-import path from "path";
-import dotenv from "dotenv";
 import { ENV } from "./src/config/envConfig.js";
-import { __dirname,__filename } from "./src/config/constants.js";
 
-// Load environment variables
-dotenv.config();
+const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || "0.0.0.0";
 
-const httpServer = http.createServer(app);
+let server;
+let isShuttingDown = false;
 
-// Start the server (HTTP or HTTPS)
+/**
+ * Start HTTP server
+ */
 const startServer = async () => {
-  
-  try {
+  try {  
+    // 1. Connect to MongoDB
     await connectDB();
-    console.log("MongoDB connected");
 
-    if (process.env.IS_SSL) {
-      
-      // Attempt to read SSL certificates
-      const sslOptions = {
-        key: fs.readFileSync(ENV.SSL_KEY_PATH, "utf8"),
-        cert: fs.readFileSync(ENV.SSL_CERT_PATH, "utf8"),
-        passphrase: ENV.SSL_PASSPHRASE,
-      };
+    console.log("MongoDB connected successfully");
+console.log("HOST",process.env.HOST);
 
-      const httpsServer = https.createServer(sslOptions, app);
+    // 2. Create HTTP server
+    server = http.createServer(app);
 
-      httpsServer.listen(ENV.HTTPS_PORT, "0.0.0.0", () => {
-        console.log(`⚙️  HTTPS Server running at https://localhost:${ENV.HTTPS_PORT}`);
-      });
+    // 3. Handle server errors
+    server.on("error", (error) => {
+      console.error("HTTP Server Error:", error);
 
-      httpsServer.on("error", (err) => {
-        console.log("❌ HTTPS Server failed to start:", err.message);
-        console.log(" Falling back to HTTP server...");
+      if (!isShuttingDown) {
+        process.exit(1);
+      }
+    });
 
-        httpServer.listen(ENV.HTTP_PORT, "0.0.0.0", () => {
-          console.log(`⚙️  HTTP Server running at http://localhost:${ENV.HTTP_PORT}`);
-        });
-      });
-    } else {
-      httpServer.listen(ENV.HTTP_PORT, "0.0.0.0", () => {
-        console.log(`⚙️  HTTP Server running at http://localhost:${ENV.HTTP_PORT}`);
-      });
-    }
-  } catch (err) {
-    console.log("❌ Failed to connect to MongoDB:", err);
-    process.exit(1); // Exit process if DB connection fails
+    // 4. Start listening
+    server.listen(PORT, HOST, () => {
+      console.log(`
+========================================
+ Server Started Successfully
+========================================
+ Environment : ${ENV.NODE_ENV || "development"}
+ Host        : ${HOST}
+ Port        : ${PORT}
+ URL         : http://localhost:${PORT}
+========================================
+      `);
+    });
+
+  } catch (error) {
+    console.error("Server startup failed:", error);
+    process.exit(1);
   }
 };
 
-// Global error handling
-process.on('uncaughtException', (err) => {
-  console.error("❌ Uncaught Exception:", err);
+/**
+ * Graceful shutdown
+ */
+const gracefulShutdown = async (signal) => {
+  if (isShuttingDown) return;
+
+  isShuttingDown = true;
+
+  console.log(`\n${signal} received. Shutting down server...`);
+
+  if (!server || !server.listening) {
+    process.exit(0);
+  }
+
+  server.close(async (error) => {
+    if (error) {
+      console.error("Error closing HTTP server:", error);
+      process.exit(1);
+    }
+
+    try {
+      console.log("HTTP server closed successfully");
+
+      // Close MongoDB connection
+      const mongoose = await import("mongoose");
+      await mongoose.default.connection.close();
+
+      console.log("MongoDB connection closed");
+
+      process.exit(0);
+    } catch (shutdownError) {
+      console.error("Graceful shutdown failed:", shutdownError);
+      process.exit(1);
+    }
+  });
+};
+
+/**
+ * Process-level error handling
+ */
+process.on("uncaughtException", (error) => {
+  console.error("Uncaught Exception:", error);
   process.exit(1);
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-  console.error("❌ Unhandled Rejection at:", promise, "reason:", reason);
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled Promise Rejection:", reason);
   process.exit(1);
 });
 
+/**
+ * Shutdown signals
+ */
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+
+// Start application
 startServer();

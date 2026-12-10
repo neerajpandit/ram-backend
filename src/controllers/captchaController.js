@@ -12,7 +12,7 @@ export const generateCaptcha = () => {
 };
 
 export const createCaptcha = async (req, res, next) => {
-  try {
+  try {    
     const captcha = generateCaptcha();
 
     const savedCaptcha = await CAPTCHA.create({
@@ -25,6 +25,8 @@ export const createCaptcha = async (req, res, next) => {
       image: captcha.data, // SVG image
     });
   } catch (err) {
+    console.log("error",err);
+    
     next(err);
   }
 };

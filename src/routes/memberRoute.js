@@ -8,13 +8,13 @@ import {
   deleteMember,
 } from "../controllers/memberController.js";
 import { downloadMemberForm } from "../services/downloadForm.js";
-
+import { upload } from "../utils/multer.js";
 
 // import { createMemberSchema } from "../validators/member.validator.js";
 
 const router = express.Router();
 
-router.post("/", createMember);
+router.post("/",upload.single("avatar"),createMember);
 
 router.get("/", getMembers);
 

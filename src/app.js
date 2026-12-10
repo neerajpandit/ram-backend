@@ -6,10 +6,9 @@ import dotenv from "dotenv";
 import fs from "fs";
 import helmet from "helmet";
 import csrf from "csurf";
-
+dotenv.config();
 
 import {EXPRESS_JSON_LIMIT,EXPRESS_URLENCODED_LIMIT,UPLOAD_DIR, __dirname,} from "./config/constants.js";
-import { ENV } from "./config/envConfig.js";
 import { errorLogger } from "./utils/superLogger.js";
 import { verifyJWT } from "./middlewares/authMiddleware.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
@@ -25,6 +24,37 @@ const IS_PROD = process.env.IS_SSL;
 dotenv.config();
 const app = express();
 
+
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://localhost:3000",
+];
+
+app.use((req, res, next) => {
+  console.log("REQUEST:", req.method, req.path);
+  console.log("ORIGIN:", req.headers.origin);
+  next();
+});
+
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.error("CORS BLOCKED:", origin);
+    return callback(new Error(`CORS blocked: ${origin}`));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-CSRF-Token",
+    "x-signature",
+  ],
+}));
+
 // Logger
 const logger = setupLogger(app);
 
@@ -34,25 +64,25 @@ app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
 // CORS
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || ENV.CORS_ORIGIN.includes(origin)) {
-        return callback(null, true);
-      }
+// app.use(
+//   cors({
+//     origin: (origin, callback) => {
+//       if (!origin || env.process.CORS_ORIGIN.includes(origin)) {
+//         return callback(null, true);
+//       }
 
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization",
-      "X-CSRF-Token",
-      "x-signature",
-    ],
-  }),
-);
+//       return callback(new Error("Not allowed by CORS"));
+//     },
+//     credentials: true,
+//     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+//     allowedHeaders: [
+//       "Content-Type",
+//       "Authorization",
+//       "X-CSRF-Token",
+//       "x-signature",
+//     ],
+//   }),
+// );
 
 
 // Parsers
@@ -103,7 +133,7 @@ app.use((req, res, next) => {
   if (CSRF_EXEMPT_ROUTES.some((r) => r.test(req.url))) {
     return next();
   }
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+  if (["POST", "PUT", "PATCH", "DELETE","OPTIONS"].includes(req.method)) {
     return csrfProtection(req, res, next);
   }
   next();
@@ -195,15 +225,6 @@ app.use((req, res, next) => {
     res.setHeader("Expires", "0");
     next();
 });
-// enforce HTTPS in production
-if (process.env.IS_SSL) {
-  app.use((req, res, next) => {
-    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
-      return next();
-    }
-    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
-  });
-}
 
 
 

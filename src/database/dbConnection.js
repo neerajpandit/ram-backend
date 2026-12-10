@@ -1,11 +1,11 @@
 import mongoose from "mongoose";
-import {ENV} from "../config/envConfig.js";
-
+import dotenv from "dotenv";
+dotenv.config();
 const connectDB = async () => {
 
   try {
     const connectionInstance = await mongoose.connect(
-      `${ENV.MONGODB_URI}/${ENV.DB_NAME}`
+      `${process.env.MONGODB_URI}/${process.env.DB_NAME}`
     );
     console.log(`\n MongoDB connected !: 
         ${connectionInstance.connection.host}`);
