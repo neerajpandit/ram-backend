@@ -5,6 +5,10 @@ import captchaRouter from "../routes/captchaRoute.js";
 import prakoshthRouter from "../routes/prakoshthRoute.js";
 import multiRouter from "../routes/multiRouter.js";
 import memberRouter from "../routes/memberRoute.js";
+import designationRouter from "../routes/designationRoutes.js";
+import memberPositionAssignmentRouter from "../routes/memberPositionAssignmentRoutes.js";
+import eventRouter from "../routes/eventRoutes.js";
+import dashboardRouter from "../routes/dashboardRoute.js";
 
 const routers = express.Router()
 
@@ -15,5 +19,9 @@ routers.use("/v1/captcha", captchaRouter);
 routers.use("/v1/prakoshth",prakoshthRouter)
 routers.use("/v1/multi", multiRouter);
 routers.use("/v1/member", memberRouter);
+routers.use("/v1/designations", designationRouter);
+routers.use("/v1/position-assignments", memberPositionAssignmentRouter);
+routers.use("/v1/events", eventRouter);
+routers.use("/v1/dashboard",dashboardRouter);
 
 export default routers;

@@ -1,5 +1,5 @@
 import express from "express";
-import { sendSignupOtp,sendSigninOtp,verifySigninOtp,verifySignupOtp, registerUser, loginUser, logoutUser, changeCurrentPassword, forgotPassword, resetPassword, refreshAccessToken } from "../controllers/userAuthController.js";
+import { sendSignupOtp,sendSigninOtp,verifySigninOtp,verifySignupOtp, registerUser, loginUser, logoutUser, changeCurrentPassword, forgotPassword, resetPassword, refreshAccessToken, currentUser } from "../controllers/userAuthController.js";
 import { superLogger } from "../utils/superLogger.js";
 import {isAdmin, verifyJWT} from "../middlewares/authMiddleware.js"
 import generateCaptcha from "../controllers/generateCaptcha.js";
@@ -25,6 +25,7 @@ router.post("/generate-captcha", generateCaptcha);
 router.put("/change-password", verifyJWT, changeCurrentPassword);
 router.post("/forgot-password", forgotPassword);
 router.post("/reset-password", resetPassword);
-router.post("/refresh-token", refreshAccessToken)
+router.post("/refresh-token", refreshAccessToken);
+router.post("/current-user",verifyJWT,currentUser);
 
 export default router;

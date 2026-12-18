@@ -9,6 +9,8 @@ import sendEmail from "../utils/emailService.js";
 import { decryptData, generateHmac } from "../utils/crypto.js";
 const IS_PROD = process.env.IS_SSL;
 import jwt from "jsonwebtoken";
+import bcrypt from "bcrypt";
+import { Member } from "../models/member.Model.js";
 // import { verifyOtpService } from "../services/verifyOtpService.js";
 
 const generateOtp = () => {
@@ -418,7 +420,7 @@ export const registerUser = asyncHandler(async (req, res) => {
   });
 });
 
-export const loginUser = asyncHandler(async (req, res) => {
+export const loginUser1 = asyncHandler(async (req, res) => {
   const { username, password, timestamp, hashValues } = req.body;
 
   /* ============================
@@ -510,6 +512,116 @@ export const loginUser = asyncHandler(async (req, res) => {
       message: "User logged in successfully",
       statusCode:200,
       data: {
+        email: user.email,
+        username: user.username,
+        phoneNumber: user.phoneNumber,
+        fullName: user.fullName,
+        role: user.role,
+      },
+    });
+});
+
+
+export const loginUser = asyncHandler(async (req, res) => {
+  const { username, phoneNumber, password, timestamp, hashValues } = req.body;
+
+  // 1. Basic validation
+  const loginIdentifier = username || phoneNumber;
+
+  if (!loginIdentifier || !password) {
+    return res.status(400).json({
+      success: false,
+      message: "Username/phone number and password are required",
+    });
+  }
+
+  // 2. Decrypt credentials
+  const decryptedIdentifier = decryptData(loginIdentifier);
+  const decryptedPassword = decryptData(password);
+
+  if (!decryptedIdentifier || !decryptedPassword) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid encrypted credentials",
+    });
+  }
+
+  // 3. Find user using username OR phone number
+  const normalizedIdentifier = decryptedIdentifier.trim();
+
+  const isPhoneNumber = /^[+]?[0-9]{7,15}$/.test(normalizedIdentifier);
+
+  const query = isPhoneNumber
+    ? { phoneNumber: normalizedIdentifier.replace(/\D/g, "") }
+    : { username: normalizedIdentifier.toLowerCase() };
+
+  const user = await userAuth
+    .findOne(query)
+    .select("+password +refreshToken");
+  console.log("user",user)
+  if (!user) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid username/phone number or password",
+    });
+  }
+  // 4. Verify password
+  const isPasswordCorrect = await user.isPasswordCorrect(
+    decryptedPassword
+  );
+
+  if (!isPasswordCorrect) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid username/phone number or password",
+    });
+  }
+
+  // 5. Check account status
+  if (user.status !== "0") {
+    return res.status(403).json({
+      success: false,
+      message: "Your account is not active. Please contact administration.",
+    });
+  }
+
+  // 6. Generate tokens
+  user.tokenVersion += 1;
+
+  const accessToken = user.generateAccessToken();
+  const refreshToken = user.generateRefreshToken();
+
+  console.log("accessToken",accessToken)
+  console.log("refreshToken",refreshToken)
+
+  user.refreshToken = refreshToken;
+  user.refreshTokenExpiresAt = new Date(
+    Date.now() + 7 * 24 * 60 * 60 * 1000
+  );
+  await user.save();
+
+
+  // 7. Send response
+  return res
+    .status(200)
+    .cookie("accessToken", accessToken, {
+      httpOnly: true,
+      secure: false,
+      sameSite: IS_PROD ? "none" : "lax",
+      maxAge: 2*24 * 60 * 1000,
+    })
+    .cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: false,
+      sameSite: IS_PROD ? "none" : "lax",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    })
+    .json({
+      success: true,
+      message: "User logged in successfully",
+      statusCode: 200,
+      data: {
+        _id: user._id,
         email: user.email,
         username: user.username,
         phoneNumber: user.phoneNumber,
@@ -936,8 +1048,10 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
       incomingRefreshToken,
       process.env.REFRESH_TOKEN_SECRET,
     );
+console.log("decodedToken",decodedToken);
 
-    const user = await userAuth.findById(decodedToken?._id);
+    const user = await userAuth.findById(decodedToken?._id).select("+refreshToken");
+console.log("user",user,incomingRefreshToken);
 
     if (!user) {
           return res.status(401).json({
@@ -987,4 +1101,52 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
        message: `${error?.message} || "Invalid refresh token"`,
      }); 
   }
+});
+
+
+
+export const currentUser = asyncHandler(async (req, res) => {
+  // 1. Get authenticated user ID from auth middleware
+  const userId = req.user?._id;
+
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized. Please login first.");
+  }
+
+  // 2. Fetch user account details
+  const user = await userAuth
+    .findById(userId)
+    .select("-password -plainPassword -refreshToken -passwordResetToken");
+
+  if (!user) {
+    throw new ApiError(404, "User account not found");
+  }
+
+  // 3. Check account status
+  if (user.status !== "0") {
+    throw new ApiError(403, "Your account is inactive");
+  }
+
+  // 4. Fetch member profile
+  const member = await Member.findOne({
+    userAuth: user._id,
+  })
+    .populate("state", "nameEn nameHi code")
+    .populate("district", "nameEn nameHi")
+    .populate("prakoshth", "nameEn nameHi description");
+
+  // 5. Send response
+  return ApiResponse(res, 200, "Current user fetched successfully", {
+    user: {
+      _id: user._id,
+      fullName: user.fullName,
+      username: user.username,
+      email: user.email,
+      phoneNumber: user.phoneNumber,
+      role: user.role,
+      status: user.status,
+      createdAt: user.createdAt,
+    },
+    member,
+  });
 });

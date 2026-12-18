@@ -19,7 +19,8 @@ import routers from "./routes/router.js";
 
 
 const COOKIE_SECRET_KEY = process.env.ACCESS_TOKEN_SECRET;
-const IS_PROD = process.env.IS_SSL;
+// const IS_PROD = process.env.IS_SSL;
+const IS_PROD = process.env.NODE_ENV === "production";
 
 dotenv.config();
 const app = express();
@@ -90,13 +91,14 @@ app.use(express.json({ limit: EXPRESS_JSON_LIMIT }));
 app.use(express.urlencoded({ extended: true, limit: EXPRESS_URLENCODED_LIMIT }));
 
 // Cookie parser
-app.use(
-  cookieParser(COOKIE_SECRET_KEY, {
-    httpOnly: true,
-    secure: IS_PROD === "true",
-    sameSite: "strict",
-  })
-);
+// app.use(
+//   cookieParser(COOKIE_SECRET_KEY, {
+//     httpOnly: true,
+//     secure: IS_PROD === "true",
+//     sameSite: "strict",
+//   })
+// );
+app.use(cookieParser());
 
 /* -------------------------
    SAFE PATH RESOLUTION
@@ -115,11 +117,20 @@ export const resolveSafePath = (baseDir, userInput) => {
 /* -------------------------
    CSRF PROTECTION
 -------------------------- */
+// const csrfProtection = csrf({
+//   cookie: {
+//     httpOnly: true,
+//     secure: IS_PROD ? "true" : "false",
+//     sameSite: IS_PROD ? "strict" : "none",
+//   },
+// });
+
 const csrfProtection = csrf({
   cookie: {
     httpOnly: true,
-    secure: IS_PROD ? "true" : "false",
-    sameSite: IS_PROD ? "strict" : "none",
+    secure: false,
+    sameSite: IS_PROD ? "strict" : "lax",
+    path: "/",
   },
 });
 

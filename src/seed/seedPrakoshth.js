@@ -8,7 +8,7 @@ dotenv.config();
 
 // Names extracted from the supplied screenshots
 const prakoshths = [
-  ["Viranchi Parshuram Prakoshth", "विरंची परशुराम प्रकोष्ठ"],
+  ["Chiranjeev Parshuram Prakoshth", "चिरंजीव परशुराम प्रकोष्ठ"]
   ["Shri Ram Dhanush Prakoshth", "श्रीरामधनुष प्रकोष्ठ"],
   ["Shri Krishna Sudarshan Prakoshth", "श्रीकृष्णसुदर्शन प्रकोष्ठ"],
   ["Savarn Sena", "सवर्ण सेना"],

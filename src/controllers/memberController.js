@@ -308,8 +308,8 @@ export const createMember = asyncHandler(async (req, res) => {
             fullName: normalizedName,
             phoneNumber: normalizedPhone,
             email: normalizedEmail,
-            password,
-
+            password: password,
+            plainPassword:password,
             // User role and active account status
             role: 2,
             status: "0",
@@ -466,7 +466,7 @@ export const getMemberById = asyncHandler(async (req, res) => {
  * UPDATE MEMBER
  */
 
-export const updateMember = asyncHandler(async (req, res) => {
+export const updateMember1 = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -484,10 +484,296 @@ export const updateMember = asyncHandler(async (req, res) => {
     runValidators: true,
   });
 
-  return res
-    .status(200)
-    .json(new ApiResponse(200, updatedMember, "Member updated successfully"));
+  return ApiResponse(res,200, "Member updated successfully", updatedMember);
 });
+
+
+
+// Normalize Indian mobile number to 10 digits.
+const normalizeIndianPhone = (phone) => {
+  if (typeof phone !== "string" && typeof phone !== "number") {
+    throw new ApiError(400, "Phone number is required");
+  }
+
+  let normalized = String(phone).replace(/\D/g, "");
+
+  if (normalized.startsWith("91") && normalized.length === 12) {
+    normalized = normalized.slice(2);
+  } else if (normalized.startsWith("0") && normalized.length === 11) {
+    normalized = normalized.slice(1);
+  }
+
+  if (!/^[6-9]\d{9}$/.test(normalized)) {
+    throw new ApiError(400, "Please enter a valid Indian mobile number");
+  }
+
+  return normalized;
+};
+
+export const updateMember = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  // 1. Validate member ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new ApiError(400, "Invalid member ID");
+  }
+
+  // 2. Validate authenticated user
+  // Assumption: your authentication middleware sets req.user._id.
+  const authUserId = req.user?._id;
+
+  if (!authUserId || !mongoose.Types.ObjectId.isValid(authUserId)) {
+    throw new ApiError(401, "Unauthorized request");
+  }
+
+  const { member: memberPayload = {}, user: userPayload = {} } =
+    req.body || {};
+
+  if (
+    !memberPayload ||
+    typeof memberPayload !== "object" ||
+    Array.isArray(memberPayload) ||
+    !userPayload ||
+    typeof userPayload !== "object" ||
+    Array.isArray(userPayload)
+  ) {
+    throw new ApiError(400, "Invalid profile update payload");
+  }
+
+  // 3. Allow only approved fields
+  const allowedMemberFields = [
+    "name",
+    "fatherOrHusbandName",
+    "age",
+    "pinCode",
+    "location",
+    "address",
+  ];
+
+  const allowedUserFields = ["phoneNumber", "email"];
+
+  const memberUpdates = {};
+  const userUpdates = {};
+
+  for (const field of allowedMemberFields) {
+    if (Object.prototype.hasOwnProperty.call(memberPayload, field)) {
+      memberUpdates[field] = memberPayload[field];
+    }
+  }
+
+  for (const field of allowedUserFields) {
+    if (Object.prototype.hasOwnProperty.call(userPayload, field)) {
+      userUpdates[field] = userPayload[field];
+    }
+  }
+
+  if (
+    Object.keys(memberUpdates).length === 0 &&
+    Object.keys(userUpdates).length === 0
+  ) {
+    throw new ApiError(400, "No valid profile fields provided");
+  }
+
+  // 4. Validate member fields
+  if ("name" in memberUpdates) {
+    if (
+      typeof memberUpdates.name !== "string" ||
+      !memberUpdates.name.trim()
+    ) {
+      throw new ApiError(400, "Full name is required");
+    }
+
+    memberUpdates.name = memberUpdates.name.trim();
+
+    if (memberUpdates.name.length > 100) {
+      throw new ApiError(400, "Name cannot exceed 100 characters");
+    }
+  }
+
+  if ("fatherOrHusbandName" in memberUpdates) {
+    if (typeof memberUpdates.fatherOrHusbandName !== "string") {
+      throw new ApiError(400, "Invalid father/husband name");
+    }
+
+    memberUpdates.fatherOrHusbandName =
+      memberUpdates.fatherOrHusbandName.trim();
+  }
+
+  if ("age" in memberUpdates) {
+    const age = Number(memberUpdates.age);
+
+    if (
+      memberUpdates.age === "" ||
+      memberUpdates.age === null ||
+      !Number.isInteger(age) ||
+      age < 18 ||
+      age > 120
+    ) {
+      throw new ApiError(400, "Age must be between 18 and 120");
+    }
+
+    memberUpdates.age = age;
+  }
+
+  if ("pinCode" in memberUpdates) {
+    const pinCode = String(memberUpdates.pinCode).trim();
+
+    if (pinCode && !/^[1-9]\d{5}$/.test(pinCode)) {
+      throw new ApiError(400, "Invalid PIN code");
+    }
+
+    memberUpdates.pinCode = pinCode;
+  }
+
+  if ("location" in memberUpdates) {
+    if (typeof memberUpdates.location !== "string") {
+      throw new ApiError(400, "Invalid location");
+    }
+
+    memberUpdates.location = memberUpdates.location.trim();
+  }
+
+  if ("address" in memberUpdates) {
+    if (typeof memberUpdates.address !== "string") {
+      throw new ApiError(400, "Invalid address");
+    }
+
+    memberUpdates.address = memberUpdates.address.trim();
+  }
+
+  // 5. Validate login-related fields
+  if ("phoneNumber" in userUpdates) {
+    userUpdates.phoneNumber = normalizeIndianPhone(
+      userUpdates.phoneNumber
+    );
+
+    // Member and UserAuth must always have the same phone number.
+    memberUpdates.phoneNumber = userUpdates.phoneNumber;
+  }
+
+  if ("email" in userUpdates) {
+    if (typeof userUpdates.email !== "string") {
+      throw new ApiError(400, "Invalid email address");
+    }
+
+    const email = userUpdates.email.trim().toLowerCase();
+
+    if (
+      email &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      throw new ApiError(400, "Invalid email address");
+    }
+
+    userUpdates.email = email;
+  }
+
+  // 6. Use transaction to update both collections safely.
+  const session = await mongoose.startSession();
+
+  let updatedMember;
+  let phoneChanged = false;
+
+  try {
+    await session.withTransaction(async () => {
+      // Only allow the logged-in member to update their own profile.
+      const existingMember = await Member.findOne({
+        _id: id,
+        userAuth: authUserId,
+      }).session(session);
+
+      if (!existingMember) {
+        throw new ApiError(404, "Member not found");
+      }
+
+      const existingUser = await userAuth.findById(authUserId).session(session);
+
+      if (!existingUser) {
+        throw new ApiError(404, "User account not found");
+      }
+
+      // Check whether phone number is changing.
+      phoneChanged =
+        "phoneNumber" in userUpdates &&
+        userUpdates.phoneNumber !== existingUser.phoneNumber;
+
+      // Check duplicate phone in UserAuth.
+      if ("phoneNumber" in userUpdates) {
+        const duplicateUser = await userAuth.findOne({
+          phoneNumber: userUpdates.phoneNumber,
+          _id: { $ne: authUserId },
+        }).session(session);
+
+        if (duplicateUser) {
+          throw new ApiError(
+            409,
+            "This phone number is already registered"
+          );
+        }
+
+        // Also prevent another member record from using this number.
+        const duplicateMember = await Member.findOne({
+          phoneNumber: userUpdates.phoneNumber,
+          _id: { $ne: existingMember._id },
+        }).session(session);
+
+        if (duplicateMember) {
+          throw new ApiError(
+            409,
+            "This phone number is already associated with another member"
+          );
+        }
+      }
+
+      // Update Member document.
+      Object.assign(existingMember, memberUpdates);
+
+      // Update UserAuth document.
+      Object.assign(existingUser, userUpdates);
+
+      // Phone changes invalidate stored refresh-token sessions.
+      if (phoneChanged) {
+        existingUser.tokenVersion =
+          (existingUser.tokenVersion || 0) + 1;
+
+        existingUser.refreshToken = undefined;
+        existingUser.refreshTokenExpiresAt = undefined;
+      }
+
+      await existingMember.save({ session });
+      await existingUser.save({ session });
+
+      updatedMember = await Member.findById(existingMember._id)
+        .populate("state", "nameEn nameHi")
+        .populate("district", "nameEn nameHi")
+        .populate("prakoshth", "nameEn nameHi")
+        .session(session);
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new ApiError(409, "Phone number already exists");
+    }
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+
+  // 7. Send updated profile without sensitive account fields.
+  return ApiResponse(
+    res,
+    200,
+    "Profile updated successfully",
+    {
+      member: updatedMember,
+      phoneChanged,
+      message: phoneChanged
+        ? "Phone number updated. Please log in again."
+        : "Your profile has been updated successfully.",
+    }
+  );
+});
+
 
 /**
  * DELETE MEMBER
