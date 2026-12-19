@@ -130,18 +130,17 @@ export const resolveSafePath = (baseDir, userInput) => {
 
 const csrfProtection = csrf({
   cookie: {
+    key: "_csrf",
     httpOnly: true,
-    secure: false,
-    sameSite: IS_PROD ? "strict" : "lax",
+    secure: IS_PROD,
+    sameSite: IS_PROD ? "none" : "lax",
     path: "/",
   },
 });
 
 const CSRF_EXEMPT_ROUTES = [
   /^\/api\/v1\/users\/login$/,
-  // In dev/local, exempt all routes
-  ...(!IS_PROD ? [/^\//] : []),
-];
+  /^\/api\/v1\/users\/register$/,];
 
 app.use((req, res, next) => {
   if (CSRF_EXEMPT_ROUTES.some((r) => r.test(req.url))) {
@@ -154,6 +153,7 @@ app.use((req, res, next) => {
 });
 // Route to provide CSRF token to frontend
 app.get("/api/v1/csrf-token", csrfProtection, (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     success: true,
     csrfToken: req.csrfToken(),
