@@ -67,40 +67,12 @@ app.set("trust proxy", 1);
 // Security: Remove powered-by header
 app.disable("x-powered-by");
 
-// CORS
-// app.use(
-//   cors({
-//     origin: (origin, callback) => {
-//       if (!origin || env.process.CORS_ORIGIN.includes(origin)) {
-//         return callback(null, true);
-//       }
-
-//       return callback(new Error("Not allowed by CORS"));
-//     },
-//     credentials: true,
-//     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-//     allowedHeaders: [
-//       "Content-Type",
-//       "Authorization",
-//       "X-CSRF-Token",
-//       "x-signature",
-//     ],
-//   }),
-// );
-
 
 // Parsers
 app.use(express.json({ limit: EXPRESS_JSON_LIMIT }));
 app.use(express.urlencoded({ extended: true, limit: EXPRESS_URLENCODED_LIMIT }));
 
-// Cookie parser
-// app.use(
-//   cookieParser(COOKIE_SECRET_KEY, {
-//     httpOnly: true,
-//     secure: IS_PROD === "true",
-//     sameSite: "strict",
-//   })
-// );
+
 app.use(cookieParser());
 
 /* -------------------------
@@ -120,45 +92,38 @@ export const resolveSafePath = (baseDir, userInput) => {
 /* -------------------------
    CSRF PROTECTION
 -------------------------- */
+
 // const csrfProtection = csrf({
 //   cookie: {
+//     key: "_csrf",
 //     httpOnly: true,
-//     secure: IS_PROD ? "true" : "false",
-//     sameSite: IS_PROD ? "strict" : "none",
+//     secure: IS_PROD,
+//     sameSite: IS_PROD ? "none" : "lax",
+//     path: "/",
 //   },
 // });
 
-const csrfProtection = csrf({
-  cookie: {
-    key: "_csrf",
-    httpOnly: true,
-    secure: IS_PROD,
-    sameSite: IS_PROD ? "none" : "lax",
-    path: "/",
-  },
-});
-
-const CSRF_EXEMPT_ROUTES = [
-  /^\/api\/v1\/users\/login$/,
-  /^\/api\/v1\/users\/register$/,];
+// const CSRF_EXEMPT_ROUTES = [
+//   /^\/api\/v1\/users\/login$/,
+//   /^\/api\/v1\/users\/register$/,];
 
 app.use((req, res, next) => {
-  if (CSRF_EXEMPT_ROUTES.some((r) => r.test(req.url))) {
-    return next();
-  }
-  if (["POST", "PUT", "PATCH", "DELETE","OPTIONS"].includes(req.method)) {
-    return csrfProtection(req, res, next);
-  }
+  // if (CSRF_EXEMPT_ROUTES.some((r) => r.test(req.url))) {
+  //   return next();
+  // }
+  // if (["POST", "PUT", "PATCH", "DELETE","OPTIONS"].includes(req.method)) {
+  //   return csrfProtection(req, res, next);
+  // }
   next();
 });
 // Route to provide CSRF token to frontend
-app.get("/api/v1/csrf-token", csrfProtection, (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.json({
-    success: true,
-    csrfToken: req.csrfToken(),
-  });
-});
+// app.get("/api/v1/csrf-token", csrfProtection, (req, res) => {
+//   res.setHeader("Cache-Control", "no-store");
+//   res.json({
+//     success: true,
+//     csrfToken: req.csrfToken(),
+//   });
+// });
 
 /* -------------------------
    HMAC VERIFICATION
