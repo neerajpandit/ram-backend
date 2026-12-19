@@ -86,8 +86,8 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
       process.env.REFRESH_TOKEN_SECRET
     );
   } catch (error) {
-    res.clearCookie('accessToken', getCookieOptions(0));
-    res.clearCookie('refreshToken', getCookieOptions(0));
+    // res.clearCookie('accessToken', getCookieOptions(0));
+    // res.clearCookie('refreshToken', getCookieOptions(0));
 
     return res.status(401).json({
       success: false,
