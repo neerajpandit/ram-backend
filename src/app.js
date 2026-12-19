@@ -26,16 +26,17 @@ dotenv.config();
 const app = express();
 
 
-const allowedOrigins = [
-  "http://localhost:5173",
-  "http://localhost:3000",
-];
-
 app.use((req, res, next) => {
   console.log("REQUEST:", req.method, req.path);
   console.log("ORIGIN:", req.headers.origin);
   next();
 });
+
+
+const allowedOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map(origin => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -54,6 +55,8 @@ app.use(cors({
     "X-CSRF-Token",
     "x-signature",
   ],
+  optionsSuccessStatus: 204,
+  maxAge: 86400,
 }));
 
 // Logger
