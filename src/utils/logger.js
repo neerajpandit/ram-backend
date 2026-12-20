@@ -10,8 +10,7 @@ const logsDir = path.join(__dirname, 'logs');
 try {
     if (!fs.existsSync(logsDir)) {
         fs.mkdirSync(logsDir);
-        console.log('Logs directory created:', logsDir);
-    }
+            }
 } catch (error) {
     console.error('Failed to create logs directory:', error.message);
 }
@@ -75,7 +74,6 @@ const getUserLogger = (userId) => {
     const userLogFile = path.join(logsDir, `${sanitizedUserId}.log`);
 
     if (userLoggers.has(sanitizedUserId)) {
-        console.log(`Reusing existing logger for user ${sanitizedUserId}: ${userLogFile}`);
         return userLoggers.get(sanitizedUserId);
     }
 
@@ -96,7 +94,6 @@ const getUserLogger = (userId) => {
         });
 
         userLoggers.set(sanitizedUserId, userLogger);
-        console.log(`Created new logger for user ${sanitizedUserId}: ${userLogFile}`);
         return userLogger;
     } catch (error) {
         console.error(`Failed to create logger for user ${sanitizedUserId}:`, error.message);

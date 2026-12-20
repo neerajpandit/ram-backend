@@ -100,13 +100,10 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
     _id: decodedRefresh._id || decodedRefresh.userId,
     status: '0',
   }).select('+refreshToken');
-  console.log("user", user);
-  console.log("same", safeTokenCompare(user.refreshToken, refreshToken));
-
+  
   if (!user || !safeTokenCompare(user.refreshToken, refreshToken)) {
-    console.log("Refresh token mismatch or user not found");
-    // res.clearCookie('accessToken', getCookieOptions(0));
-    // res.clearCookie('refreshToken', getCookieOptions(0));
+    res.clearCookie('accessToken', getCookieOptions(0));
+    res.clearCookie('refreshToken', getCookieOptions(0));
   
     return res.status(401).json({
       success: false,
@@ -204,8 +201,6 @@ export const isSuperAdmin = asyncHandler(async (req, res, next) => {
 
 export const verifyCallbackToken = asyncHandler(async(req, res, next) => {
   const token = req.query.token;
-console.log("token",token);
-
 
 if (!token) {
   return res.status(401).json({

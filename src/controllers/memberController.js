@@ -393,7 +393,6 @@ export const createMember = asyncHandler(async (req, res) => {
     );
 
   } catch (error) {
-    console.log("error",error)
     if (error.code === 11000) {
       throw new ApiError(
         409,

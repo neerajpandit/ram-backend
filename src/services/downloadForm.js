@@ -920,7 +920,6 @@ export const downloadMemberForm = async (req, res) => {
     .populate("state")
     .populate("district")
     .lean();
-console.log("member",member);
 
   if (!member) {
     return res.status(404).json({

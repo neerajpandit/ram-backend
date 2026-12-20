@@ -25,8 +25,7 @@ export const createCaptcha = async (req, res, next) => {
       image: captcha.data, // SVG image
     });
   } catch (err) {
-    console.log("error",err);
-    
+   
     next(err);
   }
 };

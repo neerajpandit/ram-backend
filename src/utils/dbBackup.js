@@ -77,8 +77,7 @@ export const saveMongoBackupToFile = async (
     const toDelete = backupFiles.slice(0, backupFiles.length - maxBackups);
     for (const file of toDelete) {
       await fs.remove(path.join(backupDir, file));
-      // console.log(`🗑 Removed old backup: ${file}`);
-    }
+      }
   }
 };
 
@@ -114,4 +113,3 @@ cron.schedule(
 //   () => saveMongoBackupToFile(WEEKLY_DIR, "weekly", WEEKLY_MAX_BACKUPS)
 // );
 
-console.log("Backup cron jobs scheduled!");

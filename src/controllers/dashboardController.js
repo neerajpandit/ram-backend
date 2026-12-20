@@ -163,7 +163,6 @@ export const getMemberDashboard = asyncHandler(async (req, res) => {
       select: "fullName email phoneNumber role status",
     })
     .lean();
-console.log("member", member);
   if (!member) {
     throw new ApiError(
       404,

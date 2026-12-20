@@ -21,7 +21,6 @@ const startServer = async () => {
     await connectDB();
 
     console.log("MongoDB connected successfully");
-console.log("HOST",process.env.HOST);
 
     // 2. Create HTTP server
     server = http.createServer(app);

@@ -17,349 +17,6 @@ const generateOtp = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
-// ======================= SIGNUP =======================
-export const sendSignupOtp = async (req, res) => {
-  try {
-    const { phoneNumber, timestamp, hashValues } = req.body;
-    if (!phoneNumber || !timestamp || !hashValues) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Phone number is required" });
-    }
-
-    /* ============================
-     :two: VERIFY HMAC
-  ============================ */
-    const payloadForHash = JSON.stringify({ phoneNumber, timestamp });
-    const serverHash = generateHmac(payloadForHash);
-    if (serverHash !== hashValues) {
-      return res.status(401).json({
-        success: false,
-        message: "Login payload has been tampered",
-      });
-    }
-    /* ============================
-     :three: DECRYPT
-  ============================ */
-    const decryptedPhoneNumber = decryptData(phoneNumber);
-    if (!decryptedPhoneNumber) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid encrypted credentials",
-      });
-    }
-
-    // Check if already registered
-    const existingUserInAuth = await userAuth.findOne({
-      phoneNumber: decryptedPhoneNumber,
-      status: "0",
-    });
-
-    if (existingUserInAuth) {
-      return res.status(400).json({
-        success: false,
-        message: "User already exists, please login",
-      });
-    }
-
-    let otpDoc = await Otp.findOne({
-      phoneNumber: decryptedPhoneNumber,
-      status: "unused",
-      expiresAt: { $gt: new Date() },
-    }).select("+otp");
-
-    let otp;
-    if (otpDoc) {
-      // Extend expiry
-      otpDoc.expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-      otp = otpDoc.otp; // reuse existing OTP
-      await otpDoc.save();
-    } else {
-      otp = generateOtp();
-      otpDoc = new Otp({
-        phoneNumber: decryptedPhoneNumber,
-        otp,
-        purpose: "signup",
-      });
-      await otpDoc.save();
-    }
-
-    // ✅ send SMS using your service
-    const smsResponse = await sendOTP(decryptedPhoneNumber, otp);
-
-    return res.status(200).json({
-      success: true,
-      message: "OTP sent for signup",
-      smsResponse,
-    });
-  } catch (err) {
-    return res.status(500).json({
-      success: false,
-      message: "Server error",
-      error: err.message,
-    });
-  }
-};
-
-export const verifySignupOtp = async (req, res) => {
-  try {
-    const { fullName, email, phoneNumber, phoneOtp, timestamp, hashValues } =
-      req.body;
-
-    if (!fullName || !phoneNumber || !phoneOtp || !timestamp || !hashValues) {
-      return res.status(400).json({
-        success: false,
-        message: "fullName, email, phoneNumber and phoneOtp are required",
-      });
-    }
-    /* ============================
-     :two: VERIFY HMAC
-  ============================ */
-    let payloadForHash;
-    if (email) {
-      payloadForHash = JSON.stringify({
-        fullName,
-        phoneNumber,
-        email,
-        phoneOtp,
-        timestamp,
-      });
-    } else {
-      payloadForHash = JSON.stringify({
-        fullName,
-        phoneNumber,
-        phoneOtp,
-        timestamp,
-      });
-    }
-    console.log("payload", payloadForHash);
-
-    const serverHash = generateHmac(payloadForHash);
-    if (serverHash !== hashValues) {
-      return res.status(401).json({
-        success: false,
-        message: "Login payload has been tampered",
-      });
-    }
-    /* ============================
-     :three: DECRYPT
-  ============================ */
-    const decryptedFullName = decryptData(fullName);
-    const decryptedPhoneNumber = decryptData(phoneNumber);
-    const decryptedPhoneOtp = decryptData(phoneOtp);
-    let decryptedEmail = null;
-    if (email) {
-      decryptedEmail = decryptData(email);
-      if (!decryptedEmail) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid encrypted email",
-        });
-      }
-    }
-    if (!decryptedFullName || !decryptedPhoneNumber || !decryptedPhoneOtp) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid encrypted credentials",
-      });
-    }
-    let isCompleted = false;
-    const { user, accessToken, refreshToken, purpose } = await verifyOtpService(
-      {
-        fullName: decryptedFullName,
-        email: decryptedEmail,
-        phoneNumber: decryptedPhoneNumber,
-        otp: decryptedPhoneOtp,
-      },
-    );
-
-    return res
-      .status(201)
-      .cookie("accessToken", accessToken, {
-        httpOnly: true,
-        secure: true,
-        sameSite: IS_PROD ? "strict" : "none",
-        maxAge: 15 * 60 * 1000,
-      })
-      .cookie("refreshToken", refreshToken, {
-        httpOnly: true,
-        secure: true,
-        sameSite: IS_PROD ? "strict" : "none",
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      })
-      .json({
-        success: true,
-        message:
-          purpose === "registration" ? "Signup successful" : "Login successful",
-        // data: user,
-        isCompleted,
-      });
-  } catch (err) {
-    return res.status(400).json({ success: false, message: err.message });
-  }
-};
-
-// ======================= SIGNIN =======================
-export const sendSigninOtp = async (req, res) => {
-  try {
-    const { phoneNumber, timestamp, hashValues } = req.body;
-    if (!phoneNumber || !timestamp || !hashValues) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Phone number is required" });
-    }
-    /* ============================
-     :two: VERIFY HMAC
-  ============================ */
-    const payloadForHash = JSON.stringify({ phoneNumber, timestamp });
-    const serverHash = generateHmac(payloadForHash);
-    if (serverHash !== hashValues) {
-      return res.status(401).json({
-        success: false,
-        message: "Login payload has been tampered",
-      });
-    }
-    /* ============================
-     :three: DECRYPT
-  ============================ */
-    const decryptedPhoneNumber = decryptData(phoneNumber);
-    if (!decryptedPhoneNumber) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid encrypted credentials",
-      });
-    }
-    const user = await userAuth.findOne({
-      phoneNumber: decryptedPhoneNumber,
-      status: "0",
-    });
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found, please sign up",
-      });
-    }
-    // if (user.role !== "2") {
-    //   return res.status(404).json({
-    //     success: false,
-    //     message: "Contact to admin",
-    //   });
-    // }
-
-    let otpDoc = await Otp.findOne({
-      phoneNumber: decryptedPhoneNumber,
-      status: "unused",
-      expiresAt: { $gt: new Date() },
-    }).select("+otp");
-
-    let otp;
-    if (otpDoc) {
-      otpDoc.expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-      otp = otpDoc.otp;
-      await otpDoc.save();
-    } else {
-      otp = generateOtp();
-      otpDoc = new Otp({
-        phoneNumber: decryptedPhoneNumber,
-        otp,
-        purpose: "login",
-        userId: user._id,
-      });
-      await otpDoc.save();
-    }
-
-    // ✅ send SMS using your service
-    const smsResponse = await sendOTP(decryptedPhoneNumber, otp);
-
-    return res.status(200).json({
-      success: true,
-      message: "OTP sent for login",
-      smsResponse,
-    });
-  } catch (err) {
-    return res.status(500).json({
-      success: false,
-      message: "Server error",
-      error: err.message,
-    });
-  }
-};
-
-export const verifySigninOtp = async (req, res) => {
-  try {
-    const { phoneNumber, phoneOtp, timestamp, hashValues } = req.body;
-    /* ============================
-     :two: VERIFY HMAC
-  ============================ */
-    const payloadForHash = JSON.stringify({
-      phoneNumber,
-      phoneOtp,
-      timestamp,
-    });
-    const serverHash = generateHmac(payloadForHash);
-    if (serverHash !== hashValues) {
-      return res.status(401).json({
-        success: false,
-        message: "Login payload has been tampered",
-      });
-    }
-    /* ============================
-     :three: DECRYPT
-  ============================ */
-    const decryptedPhoneNumber = decryptData(phoneNumber);
-    const decryptedPhoneOtp = decryptData(phoneOtp);
-    if (!decryptedPhoneNumber || !decryptedPhoneOtp) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid encrypted credentials",
-      });
-    }
-    let isCompleted = false;
-
-    const { user, full_name, accessToken, refreshToken, purpose } =
-      await verifyOtpService({
-        phoneNumber: decryptedPhoneNumber,
-        otp: decryptedPhoneOtp,
-        purpose: "login",
-      });
-
-    const applicant = await Applicant.findOne({ userId: user._id }).select(
-      "_id",
-    );
-    if (applicant) {
-      isCompleted = true;
-    } else {
-      isCompleted = false;
-    }
-    return res
-      .status(200)
-      .cookie("accessToken", accessToken, {
-        httpOnly: true,
-        secure: true,
-        sameSite: IS_PROD ? "strict" : "none",
-        maxAge: 15 * 60 * 1000,
-      })
-      .cookie("refreshToken", refreshToken, {
-        httpOnly: true,
-        secure: true,
-        sameSite: IS_PROD ? "strict" : "none",
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      })
-      .json({
-        success: true,
-        message: purpose === "login" ? "Login successful" : "Signup successful",
-        data: user,
-        full_name,
-        isCompleted,
-      });
-  } catch (err) {
-    return res.status(400).json({
-      success: false,
-      message: err.message || "OTP verification failed",
-    });
-  }
-};
-
 export const registerUser = asyncHandler(async (req, res) => {
   const { email, username, password, role, phoneNumber, fullName } = req.body;
 
@@ -385,7 +42,6 @@ export const registerUser = asyncHandler(async (req, res) => {
       requiredFields: missingFields,
     });
   }
-  console.log("reqbody",req.body);
   
   const existingUser = await userAuth.findOne({ username });
   if (existingUser) {
@@ -395,7 +51,6 @@ export const registerUser = asyncHandler(async (req, res) => {
     });
   }
 
-   console.log("exist", existingUser);
   const user = await userAuth.create({
     email: email || null,
     fullName,
@@ -412,115 +67,12 @@ export const registerUser = asyncHandler(async (req, res) => {
       message: "User registration failed",
     });
   }
-   console.log("exist", user);
   return res.status(201).json({
     success: true,
     message: "User registered successfully",
     data: user,
   });
 });
-
-export const loginUser1 = asyncHandler(async (req, res) => {
-  const { username, password, timestamp, hashValues } = req.body;
-
-  /* ============================
-     :one: BASIC VALIDATION
-  ============================ */
-  if (!username || !password ) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid login payload",
-    });
-  }
-  /* ============================
-     :two: VERIFY HMAC
-  ============================ */
-  // const payloadForHash = JSON.stringify({ username, password, timestamp });
-  // const serverHash = generateHmac(payloadForHash);
-  // if (serverHash !== hashValues) {
-  //   return res.status(401).json({
-  //     success: false,
-  //     message: "Login payload has been tampered",
-  //   });
-  // }
-  /* ============================
-     :three: DECRYPT
-  ============================ */
-  const decryptedUsername = decryptData(username);
-  const decryptedPassword = decryptData(password);
-  if (!decryptedUsername || !decryptedPassword) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid encrypted credentials",
-    });
-  }
-  /* ============================
-     :four: AUTH CHECK
-  ============================ */
-  const user = await userAuth
-    .findOne({ username: decryptedUsername })
-    .select("+password");
-  if (!user) {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid username or password",
-    });
-  }
-
-  // -------------------------------
-  // Validate password
-  // -------------------------------
-  const isPasswordCorrect = await user.isPasswordCorrect(decryptedPassword);
-
-  if (!isPasswordCorrect) {
-    return res.status(401).json({
-      success: false,
-      message: "Invalida login credentials",
-    });
-  }
-
-  // -------------------------------
-  // Generate tokens
-  // -------------------------------
-  user.tokenVersion += 1;
-  const accessToken = user.generateAccessToken();
-  const refreshToken = user.generateRefreshToken();
-  user.refreshToken = refreshToken;
-  user.refreshTokenExpiresAt = Date.now() + 48 * 60 * 60 * 1000;
-
-  await user.save();
-
-  // -------------------------------
-  // Send response
-  // -------------------------------
-  res
-    .status(200)
-    .cookie("accessToken", accessToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: IS_PROD ? "strict" : "none",
-      maxAge: 15 * 60 * 1000,
-    })
-    .cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: IS_PROD ? "strict" : "none",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    })
-    .json({
-      success: true,
-      message: "User logged in successfully",
-      statusCode:200,
-      data: {
-        email: user.email,
-        username: user.username,
-        phoneNumber: user.phoneNumber,
-        fullName: user.fullName,
-        role: user.role,
-      },
-    });
-});
-
 
 export const loginUser = asyncHandler(async (req, res) => {
   const { username, phoneNumber, password, timestamp, hashValues } = req.body;
@@ -558,7 +110,6 @@ export const loginUser = asyncHandler(async (req, res) => {
   const user = await userAuth
     .findOne(query)
     .select("+password +refreshToken");
-  console.log("user",user)
   if (!user) {
     return res.status(401).json({
       success: false,
@@ -590,9 +141,6 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   const accessToken = user.generateAccessToken();
   const refreshToken = user.generateRefreshToken();
-
-  console.log("accessToken",accessToken)
-  console.log("refreshToken",refreshToken)
 
   user.refreshToken = refreshToken;
   user.refreshTokenExpiresAt = new Date(
@@ -633,8 +181,6 @@ export const loginUser = asyncHandler(async (req, res) => {
 
 //logout User
 export const logoutUser = asyncHandler(async (req, res) => {
-
-
   await userAuth.findByIdAndUpdate(
     req.user._id,
     {
@@ -651,10 +197,9 @@ export const logoutUser = asyncHandler(async (req, res) => {
 
   const options = {
     httpOnly: true,
-    secure: true,
-    sameSite: "strict",
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
   };
-  console.log("Logout-------------", options);
 
   return res
     .status(200)
@@ -917,8 +462,6 @@ export const resetPassword = asyncHandler(async (req, res) => {
 export const changeCurrentPassword = asyncHandler(async (req, res) => {
   const { oldPassword, newPassword, confirmPassword, timestamp, hashValues } =
     req.body;
-  console.log("req.body", req.body);
-
   /* ============================
      :one: BASIC VALIDATION
      ============================ */
@@ -944,8 +487,6 @@ export const changeCurrentPassword = asyncHandler(async (req, res) => {
     confirmPassword,
     timestamp,
   });
-
-  console.log("payloa-------------d", payloadForHash);
 
   const serverHash = generateHmac(payloadForHash);
   if (serverHash !== hashValues) {
@@ -1001,14 +542,11 @@ export const changeCurrentPassword = asyncHandler(async (req, res) => {
       message: "User not found",
     });
   }
-  console.log("user", user);
 
   /* ============================
      :six: VERIFY OLD PASSWORD
      ============================ */
   const isPasswordCorrect = await user.isPasswordCorrect(decryptedOldPassword);
-  console.log("isPass---------", isPasswordCorrect);
-
   if (!isPasswordCorrect) {
     return res.status(401).json({
       success: false,
@@ -1048,11 +586,8 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
       incomingRefreshToken,
       process.env.REFRESH_TOKEN_SECRET,
     );
-console.log("decodedToken",decodedToken);
 
     const user = await userAuth.findById(decodedToken?._id).select("+refreshToken");
-console.log("user",user,incomingRefreshToken);
-
     if (!user) {
           return res.status(401).json({
             success: false,
@@ -1078,14 +613,14 @@ console.log("user",user,incomingRefreshToken);
       .status(200)
       .cookie("accessToken", accessToken, {
         httpOnly: true,
-        secure: true,
-        sameSite: IS_PROD ? "strict" : "none",
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
         maxAge: 15 * 60 * 1000,
       })
       .cookie("refreshToken", refreshToken, {
         httpOnly: true,
-        secure: true,
-        sameSite: IS_PROD ? "strict" : "none",
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
         maxAge: 7 * 24 * 60 * 60 * 1000,
       })
       .json({
