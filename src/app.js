@@ -16,6 +16,9 @@ import verifyHmac from "./middlewares/verifyHmac.js";
 import setupLogger from "./utils/logger.js";
 
 import routers from "./routes/router.js";
+import {
+  startMemberStatisticsCron,
+} from "./controllers/memberStatisticsController.js";
 
 
 const COOKIE_SECRET_KEY = process.env.ACCESS_TOKEN_SECRET;
@@ -25,6 +28,8 @@ const IS_PROD = process.env.NODE_ENV === "production";
 dotenv.config();
 const app = express();
 
+// Start the cron job for member statistics
+await startMemberStatisticsCron();
 
 app.use((req, res, next) => {
   next();

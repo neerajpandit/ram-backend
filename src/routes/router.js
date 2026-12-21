@@ -9,6 +9,7 @@ import designationRouter from "../routes/designationRoutes.js";
 import memberPositionAssignmentRouter from "../routes/memberPositionAssignmentRoutes.js";
 import eventRouter from "../routes/eventRoutes.js";
 import dashboardRouter from "../routes/dashboardRoute.js";
+import memberStatisticsRouter from "../routes/memberStatisticsRoutes.js";
 
 const routers = express.Router()
 
@@ -23,5 +24,6 @@ routers.use("/v1/designations", designationRouter);
 routers.use("/v1/position-assignments", memberPositionAssignmentRouter);
 routers.use("/v1/events", eventRouter);
 routers.use("/v1/dashboard",dashboardRouter);
+routers.use("/v1/member-statistics",memberStatisticsRouter);
 
 export default routers;
