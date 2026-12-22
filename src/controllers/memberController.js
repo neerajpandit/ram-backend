@@ -114,7 +114,7 @@ const formNumber = `RAM-MEM-${year}${month}-${seqNumber}`;
 
 export const createMember = asyncHandler(async (req, res) => {
   const {
-    name,
+    fullName,
     phoneNumber,
     password,
     email,
@@ -132,7 +132,7 @@ export const createMember = asyncHandler(async (req, res) => {
   } = req.body;
 
   // 1. Normalize string inputs
-  const normalizedName = String(name || "").trim();
+  const normalizedName = String(fullName || "").trim();
   const normalizedEmail = email?.trim()?.toLowerCase() || undefined;
   const normalizedPhoneInput = String(phoneNumber || "").trim();
   const normalizedPinCode = String(pinCode || "").trim();
@@ -220,9 +220,9 @@ export const createMember = asyncHandler(async (req, res) => {
   // const avatar = req.file?.originalname || undefined;
   const avatar = await saveAvatar(req.file,phoneNumber);
   
- if (!avatar) {
-  throw new ApiError(400, "Avaatr file required");
- }
+//  if (!avatar) {
+//   throw new ApiError(400, "Avaatr file required");
+//  }
   // 10. Start MongoDB transaction
   const session = await mongoose.startSession();
 
@@ -312,7 +312,7 @@ export const createMember = asyncHandler(async (req, res) => {
             plainPassword:password,
             // User role and active account status
             role: 2,
-            status: "0",
+            accountStatus: "ACTIVE",
           },
         ],
         { session }
@@ -347,7 +347,7 @@ export const createMember = asyncHandler(async (req, res) => {
             userAuth: user._id,
             applicationNo,
 
-            name: normalizedName,
+            fullName: normalizedName,
             phoneNumber: normalizedPhone,
             pinCode: normalizedPinCode || undefined,
 
@@ -365,8 +365,7 @@ export const createMember = asyncHandler(async (req, res) => {
             formDate: parsedFormDate,
             declarence: normalizedDeclaration,
             ref_code: normalizedRefCode,
-
-            status: "pending",
+            membershipStatus: "PENDING",
           },
         ],
         { session }
@@ -541,7 +540,7 @@ export const updateMember = asyncHandler(async (req, res) => {
 
   // 3. Allow only approved fields
   const allowedMemberFields = [
-    "name",
+    "fullName",
     "fatherOrHusbandName",
     "age",
     "pinCode",
@@ -574,18 +573,18 @@ export const updateMember = asyncHandler(async (req, res) => {
   }
 
   // 4. Validate member fields
-  if ("name" in memberUpdates) {
+  if ("fullName" in memberUpdates) {
     if (
-      typeof memberUpdates.name !== "string" ||
-      !memberUpdates.name.trim()
+      typeof memberUpdates.fullName !== "string" ||
+      !memberUpdates.fullName.trim()
     ) {
       throw new ApiError(400, "Full name is required");
     }
 
-    memberUpdates.name = memberUpdates.name.trim();
+    memberUpdates.fullName = memberUpdates.fullName.trim();
 
-    if (memberUpdates.name.length > 100) {
-      throw new ApiError(400, "Name cannot exceed 100 characters");
+    if (memberUpdates.fullName.length > 100) {
+      throw new ApiError(400, "Full name cannot exceed 100 characters");
     }
   }
 

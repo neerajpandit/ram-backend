@@ -17,6 +17,7 @@ const userSchema = new Schema(
         },
         message: "Invalid email format",
       },
+      default: null,
     },
     username: {
       type: String,
@@ -32,6 +33,7 @@ const userSchema = new Schema(
         message:
           "Username can only contain letters, numbers, underscores, dots, and hyphens",
       },
+      default: null,
     },
 
     phoneNumber: {
@@ -50,6 +52,7 @@ const userSchema = new Schema(
       type: String,
       required: [true, "Full name is required"],
       trim: true,
+      maxlength: 150,
     },
 
     role: {
@@ -68,34 +71,41 @@ const userSchema = new Schema(
       minlength: [6, "Password must be at least 6 characters long"],
       select: false,
     },
-    plainPassword:{
-      type:String
-    },
 
     refreshToken: {
       type: String,
       select: false,
+      default: null,
     },
 
     refreshTokenExpiresAt: {
       type: Date,
+      default: null,
     },
 
     tokenVersion: {
       type: Number,
       default: 0,
+      min: [0, "Token version cannot be negative"],
     },
     passwordResetToken: String, // hashed token
     passwordResetExpires: Date,
 
-    status: {
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+
+    accountStatus: {
       type: String,
-      enum: {
-        values: ["0", "1", "2", "3"],
-        message:
-          "Status must be '0' (Active), '1' (Inactive), '2' (Deleted), '3' (Archived)",
-      },
-      default: "0",
+      enum: [
+        "ACTIVE",
+        "INACTIVE",
+        "SUSPENDED",
+        "DELETED",
+        "ARCHIVED",
+      ],
+      default: "ACTIVE",
     },
   },
   {

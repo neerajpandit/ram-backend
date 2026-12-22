@@ -116,6 +116,13 @@ export const loginUser = asyncHandler(async (req, res) => {
       message: "Invalid username/phone number or password",
     });
   }
+
+  if (user.accountStatus !== "ACTIVE") {
+    return res.status(403).json({
+      success: false,
+      message: "Your account is not active. Please contact administration.",
+    });
+  }
   // 4. Verify password
   const isPasswordCorrect = await user.isPasswordCorrect(
     decryptedPassword
@@ -129,15 +136,19 @@ export const loginUser = asyncHandler(async (req, res) => {
   }
 
   // 5. Check account status
-  if (user.status !== "0") {
-    return res.status(403).json({
-      success: false,
-      message: "Your account is not active. Please contact administration.",
-    });
-  }
+  // if (user.accountStatus !== "ACTIVE") {
+  //   return res.status(403).json({
+  //     success: false,
+  //     message: "Your account is not active. Please contact administration.",
+  //   });
+  // }
 
   // 6. Generate tokens
-  user.tokenVersion += 1;
+    const currentTokenVersion = Number.isSafeInteger(user.tokenVersion)
+    && user.tokenVersion >= 0
+      ? user.tokenVersion
+      : 0;
+  user.tokenVersion = currentTokenVersion + 1;
 
   const accessToken = user.generateAccessToken();
   const refreshToken = user.generateRefreshToken();
@@ -148,7 +159,7 @@ export const loginUser = asyncHandler(async (req, res) => {
   );
   await user.save();
 
-
+console.log("user: ",user)
   // 7. Send response
   return res
     .status(200)
@@ -156,7 +167,7 @@ export const loginUser = asyncHandler(async (req, res) => {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      maxAge: 2*24 * 60 * 1000,
+      maxAge: 2 * 24 * 60 * 60 * 1000,
     })
     .cookie("refreshToken", refreshToken, {
       httpOnly: true,
@@ -460,17 +471,15 @@ export const resetPassword = asyncHandler(async (req, res) => {
 });
 
 export const changeCurrentPassword = asyncHandler(async (req, res) => {
-  const { oldPassword, newPassword, confirmPassword, timestamp, hashValues } =
+  const { currentPassword, newPassword, confirmPassword, timestamp, hashValues } =
     req.body;
   /* ============================
      :one: BASIC VALIDATION
      ============================ */
   if (
-    !oldPassword ||
+    !currentPassword ||
     !newPassword ||
-    !confirmPassword ||
-    !timestamp ||
-    !hashValues
+    !confirmPassword
   ) {
     return res.status(400).json({
       success: false,
@@ -482,26 +491,33 @@ export const changeCurrentPassword = asyncHandler(async (req, res) => {
      :two: VERIFY HMAC (ANTI-TAMPER)
      ============================ */
   const payloadForHash = JSON.stringify({
-    oldPassword,
+    currentPassword,
     newPassword,
     confirmPassword,
     timestamp,
   });
 
-  const serverHash = generateHmac(payloadForHash);
-  if (serverHash !== hashValues) {
-    return res.status(401).json({
-      success: false,
-      message: "Change password payload has been tampered",
-    });
-  }
+  // const serverHash = generateHmac(payloadForHash);
+  // if (serverHash !== hashValues) {
+  //   return res.status(401).json({
+  //     success: false,
+  //     message: "Change password payload has been tampered",
+  //   });
+  // }
 
   /* ============================
      :three: DECRYPT PASSWORDS
      ============================ */
-  const decryptedOldPassword = decryptData(oldPassword);
+  const decryptedOldPassword = decryptData(currentPassword);
   const decryptedNewPassword = decryptData(newPassword);
   const decryptedConfirmPassword = decryptData(confirmPassword);
+
+  if(decryptedOldPassword === decryptedNewPassword) {
+    return res.status(400).json({
+      success: false,
+      message: "New password cannot be the same as the current password",
+    });
+  }
 
   if (
     !decryptedOldPassword ||
@@ -517,10 +533,10 @@ export const changeCurrentPassword = asyncHandler(async (req, res) => {
   /* ============================
      :four: PASSWORD RULES
      ============================ */
-  if (decryptedNewPassword.length < 12) {
+  if (decryptedNewPassword.length < 8) {
     return res.status(400).json({
       success: false,
-      message: "New password must be at least 12 characters long",
+      message: "New password must be at least 8 characters long",
     });
   }
 
@@ -615,7 +631,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-        maxAge: 15 * 60 * 1000,
+        maxAge: 2 * 24 * 60 * 60 * 1000,
       })
       .cookie("refreshToken", refreshToken, {
         httpOnly: true,
@@ -684,4 +700,39 @@ export const currentUser = asyncHandler(async (req, res) => {
     },
     member,
   });
+});
+
+export const updateUserByAdmin = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  const { fullName, username, email, phoneNumber, role, accountStatus, membershipStatus } = req.body;
+   
+  const user = await userAuth.findById(userId);
+  if (!user) {
+    return res.status(404).json({
+      success: false,
+      message: "User not found",
+    });
+  }
+  if(membershipStatus !== undefined) {
+    const member = await Member.findOne({ userAuth: userId });
+    if (!member) {
+      return res.status(404).json({
+        success: false,
+        message: "Member profile not found for this user",
+      });
+    }
+    member.membershipStatus = membershipStatus;
+    await member.save();
+  }
+
+  user.fullName = fullName || user.fullName;
+  user.username = username || user.username;
+  user.email = email || user.email;
+  user.phoneNumber = phoneNumber || user.phoneNumber;
+  user.role = role !== undefined ? role : user.role;
+  user.accountStatus = accountStatus || user.accountStatus;
+
+  await user.save();
+
+  return ApiResponse(res, 200, "User updated successfully", {});
 });

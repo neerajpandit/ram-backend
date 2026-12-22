@@ -44,8 +44,8 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
 
       const user = await userAuth.findOne({
         _id: decoded._id || decoded.userId,
-        status: '0',
-      }).select('-password -plainPassword -refreshToken');
+        accountStatus: 'ACTIVE',
+      }).select('-password -plainPassword -refreshToken ');
 
       if (!user) {
         return res.status(401).json({
@@ -98,7 +98,7 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
   // 3. Verify user and stored refresh token
   const user = await userAuth.findOne({
     _id: decodedRefresh._id || decodedRefresh.userId,
-    status: '0',
+    accountStatus: 'ACTIVE',
   }).select('+refreshToken');
   
   if (!user || !safeTokenCompare(user.refreshToken, refreshToken)) {

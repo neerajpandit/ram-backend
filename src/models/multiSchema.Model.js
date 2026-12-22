@@ -11,13 +11,20 @@ const stateSchema = new mongoose.Schema({
     required: true,
   },
 
-  code: {
-    type: String,
-  },
+    code: {
+      type: String,
+      required: true,
+      uppercase: true,
+      trim: true,
+    },
       type: {
       type: String,
       enum: ["STATE", "UT"],
       required: true,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
     },
   },
   { timestamps: true }
@@ -42,11 +49,23 @@ const districtSchema = new mongoose.Schema({
     unique: true,
   },
 
+  code: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: null,
+    },
+
   state: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "State",
   },
-});
+  isActive: {
+      type: Boolean,
+      default: true,
+    },
+},
+{ timestamps: true, versionKey: false });
 
 export const District = mongoose.model("District", districtSchema);
 
