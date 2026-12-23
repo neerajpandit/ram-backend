@@ -93,7 +93,7 @@ export const validateUploadedFiles = async (req, res, next) => {
           "/EmbeddedFile",
           "/SubmitForm",
           "/XFA",
-        ];
+        ]; 
 
         if (badTokens.some((token) => text.includes(token))) {
           return res.status(400).json({

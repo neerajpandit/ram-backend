@@ -11,10 +11,10 @@ import path from "path";
 import fs from "fs/promises";
 import { UPLOAD_DIR } from "../config/constants.js";
 import crypto from "crypto";
-/**
- * CREATE MEMBER
- */
-const saveAvatar = async (file,phoneNumber) => {
+import sharp from "sharp";
+
+
+const saveAvatar = async (file, userAuthId) => {
   if (!file) return undefined;
 
   const extension = path.extname(file.originalname).toLowerCase();
@@ -25,92 +25,43 @@ const saveAvatar = async (file,phoneNumber) => {
     throw new ApiError(400, "Avatar must be JPG, JPEG, or PNG");
   }
 
-  // const filename = `${crypto.randomUUID()}${extension}`;
+  if (!mongoose.isValidObjectId(userAuthId)) {
+    throw new ApiError(400, "Invalid user ID");
+  }
 
-const randomNumber = `${crypto.randomInt(10000000000, 99999999999)}`;
+  const userId = String(userAuthId);
 
-const phoneNo = String(phoneNumber).replace(/\D/g, "");
+  const date = new Date()
+    .toISOString()
+    .slice(0, 10)
+    .replace(/-/g, "");
 
-const filename = `${phoneNo}-${randomNumber}${extension}`;
+  const filename = `${userId}-${date}.webp`;
 
   await fs.mkdir(UPLOAD_DIR, { recursive: true });
 
   const filePath = path.join(UPLOAD_DIR, filename);
 
-  await fs.writeFile(filePath, file.buffer);
+  try {
+    await sharp(file.buffer, {
+      limitInputPixels: 25000000,
+    })
+      .rotate()
+      .resize(512, 512, {
+        fit: "cover",
+        withoutEnlargement: true,
+      })
+      .webp({
+        quality: 70,
+        effort: 5,
+      })
+      .toFile(filePath);
 
-  return filename;
+    return filename;
+  } catch (error) {
+    throw new ApiError(400, "Unable to process avatar image");
+  }
 };
-
-export const createMember1 = asyncHandler(async (req, res) => {
-  const {
-    name,
-    phoneNumber,
-    voterId,
-    fatherOrHusbandName,
-    age,
-    address,
-    pinCode,
-    state,
-    district,
-    constituency,
-    pollingStation,
-    prakoshth,
-    location,
-    formDate,
-  } = req.body;
-
-  // Check phone number
-  const existingMobile = await Member.findOne({ phoneNumber });
-  if (existingMobile) {
-    throw new ApiError(409, "Member already registered with this Phone Number");
-  }
-
-  // Check voter id
-  if (voterId) {
-    const existingVoter = await Member.findOne({ voterId });
-    if (existingVoter) {
-      throw new ApiError(409, "Member already registered with this voterId");
-    }
-  }
-
-const counter = await Counter.findOneAndUpdate(
-  { name: "memberFormNumber" },
-  { $inc: { seq: 1 } },
-  { new: true, upsert: true },
-);
-
-const seqNumber = counter.seq.toString().padStart(6, "0");
-
-// Get current month & year
-const now = new Date();
-const month = String(now.getMonth() + 1).padStart(2, "0");
-const year = now.getFullYear();
-
-// Generate Form Number
-const formNumber = `RAM-MEM-${year}${month}-${seqNumber}`;
-
-  const member = await Member.create({
-    name,
-    phoneNumber,
-    voterId,
-    fatherOrHusbandName,
-    age,
-    address,
-    pinCode,
-    state,
-    district,
-    constituency,
-    pollingStation,
-    prakoshth,
-    location,
-    formDate,
-    formNumber,
-  });
-
-  return ApiResponse(res, 201, "Member registered successfully", member);
-});
-
 
 export const createMember = asyncHandler(async (req, res) => {
   const {
@@ -218,7 +169,7 @@ export const createMember = asyncHandler(async (req, res) => {
 
   // 9. Get avatar filename from Multer
   // const avatar = req.file?.originalname || undefined;
-  const avatar = await saveAvatar(req.file,phoneNumber);
+  // const avatar = await saveAvatar(req.file,phoneNumber);
   
 //  if (!avatar) {
 //   throw new ApiError(400, "Avaatr file required");
@@ -340,6 +291,7 @@ export const createMember = asyncHandler(async (req, res) => {
 
       const applicationNo = `RAM-MEM-${year}${month}-${seqNumber}`;
 
+      const avatar = await saveAvatar(req.file,user._id);
       // 18. Create member profile
       const [member] = await Member.create(
         [

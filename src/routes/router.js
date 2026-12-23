@@ -10,6 +10,8 @@ import memberPositionAssignmentRouter from "../routes/memberPositionAssignmentRo
 import eventRouter from "../routes/eventRoutes.js";
 import dashboardRouter from "../routes/dashboardRoute.js";
 import memberStatisticsRouter from "../routes/memberStatisticsRoutes.js";
+import getInTouchRouter from "../routes/getInTouchRoutes.js";
+import positionApplicationRouter from "../routes/positionApplicationRoute.js"
 
 const routers = express.Router()
 
@@ -25,5 +27,7 @@ routers.use("/v1/position-assignments", memberPositionAssignmentRouter);
 routers.use("/v1/events", eventRouter);
 routers.use("/v1/dashboard",dashboardRouter);
 routers.use("/v1/member-statistics",memberStatisticsRouter);
+routers.use("/v1/get-touch",getInTouchRouter);
+routers.use("/v1/position-applications",positionApplicationRouter);
 
 export default routers;

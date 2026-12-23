@@ -24,7 +24,7 @@ export const MAX_PDF_SIZE = 10 * 1024 * 1024; // 10 MB
 /* ------------------------------------
    Base upload directories
 ------------------------------------ */
-export const UPLOAD_DIR = path.join(__dirname, "public", "uploads");
+export const UPLOAD_DIR = path.join(__dirname, "public", "uploads","avatar");
 export const UPLOAD_DIR_IMAGES = path.join(UPLOAD_DIR, "images");
 
 /* ------------------------------------

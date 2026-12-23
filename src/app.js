@@ -326,19 +326,8 @@ app.get("/api/v1/logs", verifyJWT, (req, res) => {
 
 
 export const UPLOAD_FOLDERS = {
-  "applicant-documents": path.join(UPLOAD_DIR, "applicant-documents"),
-  applicantPhoto: path.join(UPLOAD_DIR, "applicant-photos"),
-  applicantSignature: path.join(UPLOAD_DIR, "applicant-signatures"),
-  bplCertificate: path.join(UPLOAD_DIR, "applicant-bpl-cards"),
-  casteCertificate: path.join(UPLOAD_DIR, "applicant-caste-certificates"),
-  affidavitCertificate: path.join(UPLOAD_DIR, "applicant-affidavits"),
-  aadhaarCard: path.join(UPLOAD_DIR, "applicant-aadhaar-cards"),
-  incomeCertificate: path.join(UPLOAD_DIR, "applicant-income-certificates"),
-  horizontalCertificate: path.join(
-    UPLOAD_DIR,
-    "applicant-horizontal-certificates"
-  ),
-  brochure: path.join(UPLOAD_DIR, "scheme-brochures"),
+
+  avatar: path.join(UPLOAD_DIR),
 };
 
 app.get("/api/v1/files/:type/:filename", verifyJWT, (req, res) => {
@@ -349,16 +338,7 @@ app.get("/api/v1/files/:type/:filename", verifyJWT, (req, res) => {
       return res.status(400).json({ message: "Invalid filename" });
     }
     const ALLOWED_UPLOAD_TYPES = Object.freeze([
-      "applicant-documents",
-      "applicantPhoto",
-      "applicantSignature",
-      "bplCertificate",
-      "casteCertificate",
-      "affidavitCertificate",
-      "aadhaarCard",
-      "incomeCertificate",
-      "horizontalCertificate",
-      "brochure",
+      "avatar"
     ]);
 
     if (!ALLOWED_UPLOAD_TYPES.includes(type)) {

@@ -4,6 +4,7 @@ import { userAuth } from "../models/userAuth.Model.js";
 import { Otp } from "../models/otp.Model.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import {ApiError} from "../utils/ApiError.js" 
 import crypto from "crypto";
 import sendEmail from "../utils/emailService.js";
 import { decryptData, generateHmac } from "../utils/crypto.js";
@@ -13,9 +14,6 @@ import bcrypt from "bcrypt";
 import { Member } from "../models/member.Model.js";
 // import { verifyOtpService } from "../services/verifyOtpService.js";
 
-const generateOtp = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
-};
 
 export const registerUser = asyncHandler(async (req, res) => {
   const { email, username, password, role, phoneNumber, fullName } = req.body;
@@ -674,7 +672,7 @@ export const currentUser = asyncHandler(async (req, res) => {
   }
 
   // 3. Check account status
-  if (user.status !== "0") {
+  if (user.accountStatus !== "ACTIVE") {
     throw new ApiError(403, "Your account is inactive");
   }
 
@@ -695,7 +693,7 @@ export const currentUser = asyncHandler(async (req, res) => {
       email: user.email,
       phoneNumber: user.phoneNumber,
       role: user.role,
-      status: user.status,
+      status: user.accountStatus,
       createdAt: user.createdAt,
     },
     member,
