@@ -95,7 +95,7 @@ const userSchema = new Schema(
         message:
           "Status must be '0' (Active), '1' (Inactive), '2' (Deleted), '3' (Archived)",
       },
-      default: "0",
+      default: "0", 
     },
   },
   {
