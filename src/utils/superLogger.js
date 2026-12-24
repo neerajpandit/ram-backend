@@ -45,13 +45,8 @@ export const superLogger = (req, res, next) => {
 
   let moduleName ="misc";
 
-  if (url.startsWith("/api/v1/utility")) moduleName = "utility";
-  else if (url.startsWith("/api/v1/applicants")) moduleName = "applicant";
-  else if (url.startsWith("/api/v1/applications")) moduleName = "application";
-  else if (url.startsWith("/api/v1/payments")) moduleName = "payment";
-  else if (url.startsWith("/api/v1/users")) moduleName = "users";
-  else if (url.startsWith("/api/v1/schemes")) moduleName = "scheme";
-  else if (url.startsWith("/api/v1/properties")) moduleName = "property";
+  if (url.startsWith("/api/v1/users")) moduleName = "users";
+
 
   const sanitizeFiles1 = (files) => {
     if (!files) return null;

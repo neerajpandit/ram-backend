@@ -4,7 +4,7 @@ import fs from 'fs';
 
 // Cache for user-specific loggers
 const userLoggers = new Map();
-
+const IS_PROD = process.env.NODE_ENV === "production";
 // Ensure logs directory exists
 const logsDir = path.join(__dirname, 'logs');
 try {
@@ -15,23 +15,6 @@ try {
     console.error('Failed to create logs directory:', error.message);
 }
 
-// Custom format to display logData with each key-value pair on a new line
-const separatorFormat1 = winston.format.printf(({ message, timestamp, ...rest }) => {
-    const logData = { timestamp, message, ...rest };
-    // Format logData with each key-value pair on a new line
-    const formattedLog = Object.entries(logData)
-        .map(([key, value]) => {
-            // Stringify nested objects with indentation for readability
-            if (typeof value === 'object' && value !== null) {
-                return `"${key}": ${JSON.stringify(value, null, 2).replace(/\n/g, '\n  ')}`;
-            }
-            return `"${key}": ${JSON.stringify(value)}`;
-        })
-        .join(',\n');
-    // Wrap in curly braces to maintain JSON structure
-    const logEntry = `{\n${formattedLog}\n}`;
-    return `${logEntry}\n-------------------------------`;
-});
 
 const separatorFormat = winston.format.printf(({ timestamp, level, message, ...rest }) => {
   const logData = {
@@ -353,7 +336,7 @@ function setupLogger(app) {
   });
 
   // Console logging in development
-  if (!process.env.IS_SSL) {
+  if (!IS_PROD) {
     app.use(morgan(customMorganFormat));
   }
 }

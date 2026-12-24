@@ -157,7 +157,6 @@ export const loginUser = asyncHandler(async (req, res) => {
   );
   await user.save();
 
-console.log("user: ",user)
   // 7. Send response
   return res
     .status(200)

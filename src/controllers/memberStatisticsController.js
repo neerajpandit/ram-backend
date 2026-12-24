@@ -144,15 +144,15 @@ export const startMemberStatisticsCron = () => {
           return;
         }
 
-        console.log(
-          "[Member Statistics Cron] Counters incremented successfully",
-          {
-            totalMembers: statistics.totalMembers,
-            joinedToday: statistics.joinedToday,
-            joinedThisWeek: statistics.joinedThisWeek,
-            joinedThisMonth: statistics.joinedThisMonth,
-          }
-        );
+        // console.log(
+        //   "[Member Statistics Cron] Counters incremented successfully",
+        //   {
+        //     totalMembers: statistics.totalMembers,
+        //     joinedToday: statistics.joinedToday,
+        //     joinedThisWeek: statistics.joinedThisWeek,
+        //     joinedThisMonth: statistics.joinedThisMonth,
+        //   }
+        // );
       } catch (error) {
         console.error(
           "[Member Statistics Cron] Error:",
@@ -165,5 +165,4 @@ export const startMemberStatisticsCron = () => {
     }
   );
 
-  console.log("[Member Statistics Cron] Scheduled successfully");
 };
