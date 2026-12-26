@@ -5,13 +5,23 @@ import { Prakoshth } from "../models/prakoshth.Model.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { Counter } from "../models/counter.Model.js";
 import { userAuth } from "../models/userAuth.Model.js";
 import path from "path";
 import fs from "fs/promises";
 import { UPLOAD_DIR } from "../config/constants.js";
 import crypto from "crypto";
 import sharp from "sharp";
+import {
+  buildMembershipVerificationUrl,
+  isValidVerificationTokenFormat,
+} from "../utils/membershipVerification.js";
+import { assertMembershipCardDownloadEligible } from "../utils/membershipCardEligibility.js";
+import {
+  ensureMemberVerificationToken,
+  findMemberByVerificationToken,
+} from "../services/membershipVerificationTokenService.js";
+import { generateMembershipCardPdfBuffer } from "../services/membershipCardPdfService.js";
+import { createMembershipVerificationQrDataUrl } from "../services/membershipCardVisual.js";
 
 
 const saveAvatar = async (file, userAuthId) => {
@@ -61,6 +71,51 @@ const saveAvatar = async (file, userAuthId) => {
   } catch (error) {
     throw new ApiError(400, "Unable to process avatar image");
   }
+};
+
+const deleteAvatarFile = async (filename) => {
+  if (!filename) {
+    return;
+  }
+
+  const safeName = path.basename(String(filename));
+  const filePath = path.join(UPLOAD_DIR, safeName);
+
+  try {
+    await fs.unlink(filePath);
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      console.error("Failed to delete previous avatar:", error.message);
+    }
+  }
+};
+
+const parseProfileUpdateBody = (body = {}) => {
+  let memberPayload = body.member ?? {};
+  let userPayload = body.user ?? {};
+
+  if (typeof memberPayload === "string") {
+    try {
+      memberPayload = JSON.parse(memberPayload);
+    } catch {
+      throw new ApiError(400, "Invalid member profile payload");
+    }
+  }
+
+  if (typeof userPayload === "string") {
+    try {
+      userPayload = JSON.parse(userPayload);
+    } catch {
+      throw new ApiError(400, "Invalid user profile payload");
+    }
+  }
+
+  if (memberPayload?.name && !memberPayload.fullName) {
+    memberPayload.fullName = memberPayload.name;
+    delete memberPayload.name;
+  }
+
+  return { memberPayload, userPayload };
 };
 
 export const createMember = asyncHandler(async (req, res) => {
@@ -271,33 +326,12 @@ export const createMember = asyncHandler(async (req, res) => {
 
       createdUser = user;
 
-      // 17. Generate application number
-      const counter = await Counter.findOneAndUpdate(
-        { name: "memberFormNumber" },
-        { $inc: { seq: 1 } },
-        {
-          new: true,
-          upsert: true,
-          setDefaultsOnInsert: true,
-          session,
-        }
-      );
-
-      const seqNumber = String(counter.seq).padStart(6, "0");
-
-      const now = new Date();
-      const month = String(now.getMonth() + 1).padStart(2, "0");
-      const year = now.getFullYear();
-
-      const applicationNo = `RAM-MEM-${year}${month}-${seqNumber}`;
-
       const avatar = await saveAvatar(req.file,user._id);
-      // 18. Create member profile
+      // 17. Create member profile (application number issued on approval only)
       const [member] = await Member.create(
         [
           {
             userAuth: user._id,
-            applicationNo,
 
             fullName: normalizedName,
             phoneNumber: normalizedPhone,
@@ -363,13 +397,30 @@ export const createMember = asyncHandler(async (req, res) => {
  */
 
 export const getMembers = asyncHandler(async (req, res) => {
-  const { state, district, prakoshth, page = 1, limit = 10 } = req.query;
+  const {
+    state,
+    district,
+    prakoshth,
+    membershipStatus,
+    page = 1,
+    limit = 10,
+  } = req.query;
 
   const filter = {};
 
   if (state) filter.state = state;
   if (district) filter.district = district;
   if (prakoshth) filter.prakoshth = prakoshth;
+
+  if (membershipStatus) {
+    const allowed = ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"];
+
+    if (!allowed.includes(String(membershipStatus).toUpperCase())) {
+      throw new ApiError(400, "Invalid membership status filter");
+    }
+
+    filter.membershipStatus = String(membershipStatus).toUpperCase();
+  }
 
   const skip = (page - 1) * limit;
 
@@ -476,8 +527,8 @@ export const updateMember = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorized request");
   }
 
-  const { member: memberPayload = {}, user: userPayload = {} } =
-    req.body || {};
+  const { memberPayload, userPayload } = parseProfileUpdateBody(req.body);
+  const hasAvatarUpload = Boolean(req.file);
 
   if (
     !memberPayload ||
@@ -518,6 +569,7 @@ export const updateMember = asyncHandler(async (req, res) => {
   }
 
   if (
+    !hasAvatarUpload &&
     Object.keys(memberUpdates).length === 0 &&
     Object.keys(userUpdates).length === 0
   ) {
@@ -623,6 +675,7 @@ export const updateMember = asyncHandler(async (req, res) => {
 
   let updatedMember;
   let phoneChanged = false;
+  let previousAvatarToDelete = null;
 
   try {
     await session.withTransaction(async () => {
@@ -675,6 +728,19 @@ export const updateMember = asyncHandler(async (req, res) => {
         }
       }
 
+      if (hasAvatarUpload) {
+        const newAvatarFilename = await saveAvatar(req.file, authUserId);
+
+        if (
+          existingMember.avatar &&
+          existingMember.avatar !== newAvatarFilename
+        ) {
+          previousAvatarToDelete = existingMember.avatar;
+        }
+
+        existingMember.avatar = newAvatarFilename;
+      }
+
       // Update Member document.
       Object.assign(existingMember, memberUpdates);
 
@@ -707,6 +773,10 @@ export const updateMember = asyncHandler(async (req, res) => {
     throw error;
   } finally {
     await session.endSession();
+  }
+
+  if (previousAvatarToDelete) {
+    await deleteAvatarFile(previousAvatarToDelete);
   }
 
   // 7. Send updated profile without sensitive account fields.
@@ -747,4 +817,137 @@ export const deleteMember = asyncHandler(async (req, res) => {
   return res
     .status(200)
     .json(new ApiResponse(200, {}, "Member deleted successfully"));
+});
+
+const loadOwnMemberForMembershipCard = async (userId) => {
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized. Please login first.");
+  }
+
+  const member = await Member.findOne({ userAuth: userId })
+    .populate("state", "nameEn nameHi code")
+    .populate("district", "nameEn nameHi")
+    .populate("prakoshth", "nameEn nameHi description")
+    .select("+membershipVerificationTokenEnc");
+
+  if (!member) {
+    throw new ApiError(404, "Member profile not found");
+  }
+
+  return member;
+};
+
+/**
+ * QR image for card preview (authenticated, same token as PDF).
+ */
+export const getMembershipCardVerificationQr = asyncHandler(async (req, res) => {
+  const member = await loadOwnMemberForMembershipCard(req.user?._id);
+
+  assertMembershipCardDownloadEligible(member);
+
+  const rawToken = await ensureMemberVerificationToken(member);
+  const verificationUrl = buildMembershipVerificationUrl(rawToken);
+  const qrDataUrl = await createMembershipVerificationQrDataUrl(verificationUrl);
+
+  return ApiResponse(res, 200, "Membership verification QR fetched", {
+    qrDataUrl,
+  });
+});
+
+/**
+ * Download authenticated member's official membership card PDF (database-authoritative).
+ */
+export const downloadMembershipCard = asyncHandler(async (req, res) => {
+  const member = await loadOwnMemberForMembershipCard(req.user?._id);
+
+  assertMembershipCardDownloadEligible(member);
+
+  const rawToken = await ensureMemberVerificationToken(member);
+  const verificationUrl = buildMembershipVerificationUrl(rawToken);
+  const pdfBuffer = await generateMembershipCardPdfBuffer(
+    member,
+    verificationUrl,
+  );
+
+  const filename = `${member.applicationNo || "membership"}-card.pdf`;
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.setHeader("Cache-Control", "no-store");
+  res.end(pdfBuffer);
+});
+
+const buildPublicVerificationPayload = (member) => {
+  const status = member?.membershipStatus || "UNKNOWN";
+  const verifiedAt = new Date().toISOString();
+
+  const resultByStatus = {
+    APPROVED: {
+      verificationResult: "VALID",
+      verificationMessage: "Valid membership",
+    },
+    PENDING: {
+      verificationResult: "PENDING",
+      verificationMessage: "Membership is not yet approved",
+    },
+    REJECTED: {
+      verificationResult: "INVALID",
+      verificationMessage: "Invalid membership",
+    },
+    SUSPENDED: {
+      verificationResult: "SUSPENDED",
+      verificationMessage: "Membership suspended",
+    },
+  };
+
+  const result =
+    resultByStatus[status] || {
+      verificationResult: "FAILED",
+      verificationMessage: "Verification failed",
+    };
+
+  return {
+    verifiedAt,
+    verificationResult: result.verificationResult,
+    verificationMessage: result.verificationMessage,
+    membershipStatus: status,
+    fullName: member.fullName,
+    applicationNo: member.applicationNo || null,
+    state: member.state?.nameEn || null,
+    district: member.district?.nameEn || null,
+    designation: member.prakoshth?.nameEn || null,
+    organization: "Rashtriya Adhikar Morcha",
+  };
+};
+
+/**
+ * Public read-only membership verification (QR destination API).
+ */
+export const verifyMembershipByToken = asyncHandler(async (req, res) => {
+  const { token } = req.params;
+
+  if (!isValidVerificationTokenFormat(token)) {
+    return ApiResponse(res, 404, "Verification failed", {
+      verificationResult: "FAILED",
+      verificationMessage: "Invalid verification token",
+      verifiedAt: new Date().toISOString(),
+    });
+  }
+
+  const member = await findMemberByVerificationToken(token);
+
+  if (!member) {
+    return ApiResponse(res, 404, "Verification failed", {
+      verificationResult: "FAILED",
+      verificationMessage: "Verification failed",
+      verifiedAt: new Date().toISOString(),
+    });
+  }
+
+  return ApiResponse(
+    res,
+    200,
+    "Membership verification completed",
+    buildPublicVerificationPayload(member),
+  );
 });

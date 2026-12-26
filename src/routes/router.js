@@ -12,10 +12,12 @@ import dashboardRouter from "../routes/dashboardRoute.js";
 import memberStatisticsRouter from "../routes/memberStatisticsRoutes.js";
 import getInTouchRouter from "../routes/getInTouchRoutes.js";
 import positionApplicationRouter from "../routes/positionApplicationRoute.js"
+import publicRouter from "../routes/publicRouter.js";
 
 const routers = express.Router()
 
 
+routers.use("/v1/public", publicRouter);
 routers.use("/v1/users", userRouter);
 routers.use("/v1/logs-dashboard", logRouter);
 routers.use("/v1/captcha", captchaRouter);

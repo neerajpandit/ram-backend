@@ -11,7 +11,7 @@ import {userAuth} from "../models/userAuth.Model.js";
 import {asyncHandler} from "../utils/asyncHandler.js";
 import {ApiError} from "../utils/ApiError.js";
 import {ApiResponse} from "../utils/ApiResponse.js";
-import {Counter} from "../models/counter.Model.js";
+import { issueMemberApplicationNumber } from "../utils/memberApplicationNumber.js";
 
 const VALID_END_STATUSES = [
   "COMPLETED",
@@ -61,6 +61,166 @@ const normalizePhone = (phone) => {
 // --------------------------------------------------
 const getAdminId = (req) => {
   return req.user?._id;
+};
+
+const assertAdminAccess = (req) => {
+  if (![0, 1].includes(Number(req.user?.role))) {
+    throw new ApiError(
+      403,
+      "Only admins can access designation assignments"
+    );
+  }
+};
+
+const LOCATION_STATE_SELECT = "nameEn nameHi code type";
+const LOCATION_DISTRICT_SELECT = "nameEn nameHi code state";
+
+const withAssignmentPopulates = (query) =>
+  query
+    .populate({
+      path: "member",
+      select:
+        "fullName applicationNo phoneNumber avatar fatherOrHusbandName membershipStatus userAuth",
+      populate: {
+        path: "userAuth",
+        select: "email fullName phoneNumber",
+      },
+    })
+    .populate(
+      "designation",
+      "name nameHi code level maxMembers tenureMonths description isActive displayOrder"
+    )
+    .populate("location.state", LOCATION_STATE_SELECT)
+    .populate("location.district", LOCATION_DISTRICT_SELECT)
+    .populate("appointedBy", "fullName email phoneNumber")
+    .populate("approvedBy", "fullName email phoneNumber");
+
+const MEMBER_DETAIL_SELECT =
+  "fullName applicationNo phoneNumber avatar fatherOrHusbandName membershipStatus updatedAt userAuth";
+
+const DESIGNATION_DETAIL_SELECT =
+  "name nameHi code level maxMembers tenureMonths description isActive displayOrder";
+
+const isUnpopulatedRef = (value, displayFields) => {
+  if (value === null || value === undefined) {
+    return true;
+  }
+
+  if (typeof value === "string" || value instanceof mongoose.Types.ObjectId) {
+    return true;
+  }
+
+  if (typeof value === "object") {
+    return !displayFields.some((field) => value[field]);
+  }
+
+  return true;
+};
+
+const hydrateAssignmentRefs = async (assignment) => {
+  if (!assignment) {
+    return assignment;
+  }
+
+  const hydrated = { ...assignment };
+
+  if (isUnpopulatedRef(hydrated.member, ["fullName", "name"])) {
+    const memberId = hydrated.member?._id || hydrated.member;
+
+    if (memberId && isValidId(memberId)) {
+      hydrated.member = await Member.findById(memberId)
+        .select(MEMBER_DETAIL_SELECT)
+        .populate({
+          path: "userAuth",
+          select: "email fullName phoneNumber",
+        })
+        .lean();
+    }
+  }
+
+  if (isUnpopulatedRef(hydrated.designation, ["name", "nameHi"])) {
+    const designationId = hydrated.designation?._id || hydrated.designation;
+
+    if (designationId && isValidId(designationId)) {
+      hydrated.designation = await Designation.findById(designationId)
+        .select(DESIGNATION_DETAIL_SELECT)
+        .lean();
+    }
+  }
+
+  if (hydrated.location?.state && isUnpopulatedRef(hydrated.location.state, ["nameEn", "name"])) {
+    const stateId = hydrated.location.state?._id || hydrated.location.state;
+
+    if (stateId && isValidId(stateId)) {
+      hydrated.location = {
+        ...hydrated.location,
+        state: await State.findById(stateId).select(LOCATION_STATE_SELECT).lean(),
+      };
+    }
+  }
+
+  if (
+    hydrated.location?.district &&
+    isUnpopulatedRef(hydrated.location.district, ["nameEn", "name"])
+  ) {
+    const districtId = hydrated.location.district?._id || hydrated.location.district;
+
+    if (districtId && isValidId(districtId)) {
+      hydrated.location = {
+        ...hydrated.location,
+        district: await District.findById(districtId)
+          .select(LOCATION_DISTRICT_SELECT)
+          .lean(),
+      };
+    }
+  }
+
+  const USER_ADMIN_SELECT = "fullName email phoneNumber username role";
+
+  if (isUnpopulatedRef(hydrated.appointedBy, ["fullName", "email", "username"])) {
+    const appointedById = hydrated.appointedBy?._id || hydrated.appointedBy;
+
+    if (appointedById && isValidId(appointedById)) {
+      hydrated.appointedBy = await userAuth
+        .findById(appointedById)
+        .select(USER_ADMIN_SELECT)
+        .lean();
+    }
+  }
+
+  if (
+    hydrated.approvedBy &&
+    isUnpopulatedRef(hydrated.approvedBy, ["fullName", "email", "username"])
+  ) {
+    const approvedById = hydrated.approvedBy?._id || hydrated.approvedBy;
+
+    if (approvedById && isValidId(approvedById)) {
+      hydrated.approvedBy = await userAuth
+        .findById(approvedById)
+        .select(USER_ADMIN_SELECT)
+        .lean();
+    }
+  }
+
+  return hydrated;
+};
+
+const serializeAssignment = (assignment) => {
+  if (!assignment) {
+    return assignment;
+  }
+
+  const serialized =
+    typeof assignment.toObject === "function"
+      ? assignment.toObject()
+      : { ...assignment };
+
+  if (serialized.member?.userAuth) {
+    serialized.member.email =
+      serialized.member.userAuth.email || serialized.member.email || null;
+  }
+
+  return serialized;
 };
 
 // --------------------------------------------------
@@ -183,36 +343,14 @@ const buildLocationQuery = (level, location) => {
 };
 
 // --------------------------------------------------
-// GENERATE APPLICATION NUMBER
-// --------------------------------------------------
-const generateApplicationNumber = async (session) => {
-  const counter = await Counter.findOneAndUpdate(
-    { name: "memberFormNumber" },
-    { $inc: { seq: 1 } },
-    {
-      new: true,
-      upsert: true,
-      setDefaultsOnInsert: true,
-      session,
-    }
-  );
-
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const year = now.getFullYear();
-
-  return `RAM-MEM-${year}${month}-${String(counter.seq).padStart(6, "0")}`;
-};
-
-// --------------------------------------------------
 // CREATE NEW MEMBER ACCOUNT + PROFILE
 // --------------------------------------------------
-const createNewMember = async (newMember, session) => {
+const createNewMember = async (newMember, session, approvedBy) => {
   if (!newMember || typeof newMember !== "object") {
     throw new ApiError(400, "New member details are required");
   }
 
-  const name = String(newMember.name || "").trim();
+  const name = String(newMember.fullName || newMember.name || "").trim();
   const phoneNumber = normalizePhone(newMember.phoneNumber);
   const password = String(newMember.password || "");
 
@@ -220,94 +358,54 @@ const createNewMember = async (newMember, session) => {
     throw new ApiError(400, "Member name is required");
   }
 
-  // Admin supplies a temporary password.
-  if (password.length < 8) {
-    throw new ApiError(
-      400,
-      "Temporary password must be at least 8 characters"
-    );
+  if (!approvedBy || !isValidId(approvedBy)) {
+    throw new ApiError(401, "Authenticated admin is required to create a member");
   }
 
-  const email = String(newMember.email || "")
-    .trim()
-    .toLowerCase() || undefined;
+  if (password.length < 8) {
+    throw new ApiError(400, "Temporary password must be at least 8 characters");
+  }
 
-  if (
-    email &&
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-  ) {
+  const email =
+    String(newMember.email || "").trim().toLowerCase() || undefined;
+
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new ApiError(400, "Invalid email address");
   }
 
-  // Check duplicate phone number.
-  const existingAccount = await userAuth.findOne({
-    phoneNumber,
-  }).session(session);
-
+  const existingAccount = await userAuth.findOne({ phoneNumber }).session(session);
   if (existingAccount) {
-    throw new ApiError(
-      409,
-      "An account already exists with this phone number"
-    );
+    throw new ApiError(409, "An account already exists with this phone number");
   }
 
-  const existingMember = await Member.findOne({
-    phoneNumber,
+  const existingMember = await Member.findOne({ phoneNumber }).session(session);
+  if (existingMember) {
+    throw new ApiError(409, "A member already exists with this phone number");
+  }
+
+  if (!newMember.state || !isValidId(newMember.state)) {
+    throw new ApiError(400, "Residential state is required for new members");
+  }
+
+  if (!newMember.district || !isValidId(newMember.district)) {
+    throw new ApiError(400, "Residential district is required for new members");
+  }
+
+  const residentialState = await State.findById(newMember.state).session(session);
+  if (!residentialState) {
+    throw new ApiError(404, "Residential state not found");
+  }
+
+  const residentialDistrict = await District.findOne({
+    _id: newMember.district,
+    state: residentialState._id,
   }).session(session);
 
-  if (existingMember) {
-    throw new ApiError(
-      409,
-      "A member already exists with this phone number"
-    );
+  if (!residentialDistrict) {
+    throw new ApiError(400, "Residential district does not belong to selected state");
   }
 
-  // Validate optional residential state/district.
-  // These are profile details, NOT assignment location.
-  let residentialState = null;
-  let residentialDistrict = null;
-
-  if (newMember.state) {
-    if (!isValidId(newMember.state)) {
-      throw new ApiError(400, "Invalid residential state ID");
-    }
-
-    residentialState = await State.findById(newMember.state)
-      .session(session);
-
-    if (!residentialState) {
-      throw new ApiError(404, "Residential state not found");
-    }
-  }
-
-  if (newMember.district) {
-    if (!isValidId(newMember.district)) {
-      throw new ApiError(400, "Invalid residential district ID");
-    }
-
-    if (!residentialState) {
-      throw new ApiError(
-        400,
-        "Select residential state before district"
-      );
-    }
-
-    residentialDistrict = await District.findOne({
-      _id: newMember.district,
-      state: residentialState._id,
-    }).session(session);
-
-    if (!residentialDistrict) {
-      throw new ApiError(
-        400,
-        "Residential district does not belong to selected state"
-      );
-    }
-  }
-
-  // Validate optional Prakoshth.
   let prakoshthId = null;
-
   if (newMember.prakoshth) {
     if (!isValidId(newMember.prakoshth)) {
       throw new ApiError(400, "Invalid Prakoshth ID");
@@ -319,37 +417,29 @@ const createNewMember = async (newMember, session) => {
     }).session(session);
 
     if (!prakoshth) {
-      throw new ApiError(
-        404,
-        "Selected Prakoshth not found or inactive"
-      );
+      throw new ApiError(404, "Selected Prakoshth not found or inactive");
     }
 
     prakoshthId = prakoshth._id;
   }
 
   let age;
-
   if (
     newMember.age !== undefined &&
     newMember.age !== null &&
     newMember.age !== ""
   ) {
     age = Number(newMember.age);
-
     if (!Number.isInteger(age) || age < 18 || age > 120) {
       throw new ApiError(400, "Please provide a valid age");
     }
   }
 
   const pinCode = String(newMember.pinCode || "").trim();
-
-  if (pinCode && !/^[1-9]\d{5}$/.test(pinCode)) {
-    throw new ApiError(400, "Invalid PIN code");
+  if (!/^[1-9]\d{5}$/.test(pinCode)) {
+    throw new ApiError(400, "Valid residential PIN code is required for new members");
   }
 
-  // Create authentication account.
-  // The userAuth pre-save hook hashes the password.
   const [account] = await userAuth.create(
     [
       {
@@ -358,46 +448,37 @@ const createNewMember = async (newMember, session) => {
         email,
         password,
         role: 2,
-        status: "0",
+        accountStatus: "ACTIVE",
       },
     ],
     { session }
   );
 
-  const applicationNo = await generateApplicationNumber(session);
-
-  // Create member profile.
-  // Its residential location is independent from assignment location.
   const [member] = await Member.create(
     [
       {
         userAuth: account._id,
-        applicationNo,
-        name,
+        fullName: name,
         phoneNumber,
         fatherOrHusbandName:
           String(newMember.fatherOrHusbandName || "").trim() || undefined,
         age,
-        email,
-        address:
-          String(newMember.address || "").trim() || undefined,
-        pinCode: pinCode || undefined,
-        state: residentialState?._id || undefined,
-        district: residentialDistrict?._id || undefined,
+        address: String(newMember.address || "").trim() || undefined,
+        pinCode,
+        state: residentialState._id,
+        district: residentialDistrict._id,
         prakoshth: prakoshthId || undefined,
-        location:
-          String(newMember.location || "").trim() || undefined,
+        location: String(newMember.location || "").trim() || undefined,
         avatar: newMember.avatar || undefined,
-        status: "approved",
+        membershipStatus: "APPROVED",
       },
     ],
     { session }
   );
 
-  return {
-    member,
-    account,
-  };
+  await issueMemberApplicationNumber(member, { session, approvedBy });
+
+  return { member, account };
 };
 
 // ==================================================
@@ -427,9 +508,7 @@ export const createPositionAssignment = asyncHandler(
       throw new ApiError(401, "Authenticated admin not found");
     }
 
-    if (![0, 1].includes(Number(req.user?.role))) {
-      throw new ApiError(403, "Only admins can create assignments");
-    }
+    assertAdminAccess(req);
 
     // 2. Validate member type.
     if (!["EXISTING", "NEW"].includes(memberType)) {
@@ -538,7 +617,7 @@ export const createPositionAssignment = asyncHandler(
             );
           }
 
-          if (account.status !== "0") {
+          if (account.accountStatus !== "ACTIVE") {
             throw new ApiError(
               400,
               "Selected member account is not active"
@@ -550,7 +629,8 @@ export const createPositionAssignment = asyncHandler(
         } else {
           const result = await createNewMember(
             newMember,
-            session
+            session,
+            appointedBy
           );
 
           createdMember = result.member;
@@ -558,8 +638,6 @@ export const createPositionAssignment = asyncHandler(
           isNewMember = true;
         }
 
-        // 7. Check overlapping active assignment for same member,
-        // designation and admin-selected organizational location.
         const duplicateAssignment =
           await MemberPositionAssignment.findOne({
             member: createdMember._id,
@@ -649,35 +727,11 @@ export const createPositionAssignment = asyncHandler(
     }
 
     // 10. Populate final response.
-    const populatedAssignment =
-      await MemberPositionAssignment.findById(
-        createdAssignment._id
-      )
-        .populate({
-          path: "member",
-          select: "name applicationNo phoneNumber avatar userAuth",
-          populate: {
-            path: "userAuth",
-            select: "fullName email phoneNumber role status",
-          },
-        })
-        .populate({
-          path: "designation",
-          select: "name nameHi code level maxMembers",
-        })
-        .populate({
-          path: "location.state",
-          select: "nameEn nameHi code type",
-        })
-        .populate({
-          path: "location.district",
-          select: "nameEn nameHi state",
-        })
-        .populate({
-          path: "appointedBy",
-          select: "fullName email phoneNumber",
-        })
-        .lean();
+    const populatedAssignment = serializeAssignment(
+      await withAssignmentPopulates(
+        MemberPositionAssignment.findById(createdAssignment._id)
+      ).lean()
+    );
 
     return ApiResponse(
       res,
@@ -690,7 +744,8 @@ export const createPositionAssignment = asyncHandler(
         memberType,
         member: {
           _id: createdMember._id,
-          name: createdMember.name,
+          name: createdMember.fullName,
+          fullName: createdMember.fullName,
           applicationNo: createdMember.applicationNo,
           phoneNumber: createdMember.phoneNumber,
           accountId: createdAccount._id,
@@ -704,6 +759,8 @@ export const createPositionAssignment = asyncHandler(
 // GET ASSIGNMENT LIST
 export const getPositionAssignmentList = asyncHandler(
   async (req, res) => {
+    assertAdminAccess(req);
+
     const {
       search = "",
       level,
@@ -787,7 +844,7 @@ export const getPositionAssignmentList = asyncHandler(
       const [matchingMembers, matchingDesignations] = await Promise.all([
         Member.find({
           $or: [
-            { name: regex },
+            { fullName: regex },
             { phoneNumber: regex },
             { applicationNo: regex },
           ],
@@ -817,12 +874,9 @@ export const getPositionAssignmentList = asyncHandler(
     const skip = (currentPage - 1) * pageLimit;
 
     const [assignments, total] = await Promise.all([
-      MemberPositionAssignment.find(filter)
-        .populate("member", "name applicationNo phoneNumber avatar")
-        .populate("designation", "name nameHi code level")
-        .populate("location.state", "name")
-        .populate("location.district", "name")
-        .populate("appointedBy", "name email")
+      withAssignmentPopulates(
+        MemberPositionAssignment.find(filter)
+      )
         .sort(sort)
         .skip(skip)
         .limit(pageLimit)
@@ -831,17 +885,21 @@ export const getPositionAssignmentList = asyncHandler(
       MemberPositionAssignment.countDocuments(filter),
     ]);
 
-    return ApiResponse(res,
-        200,
-        "Designation assignments fetched successfully",
-        {
-          assignments,
-          total,
-          page: currentPage,
-          limit: pageLimit,
-          totalPages: Math.ceil(total / pageLimit),
-        }
-      
+    return ApiResponse(
+      res,
+      200,
+      "Designation assignments fetched successfully",
+      {
+        assignments: await Promise.all(
+          assignments.map((row) =>
+            hydrateAssignmentRefs(row).then(serializeAssignment)
+          )
+        ),
+        total,
+        page: currentPage,
+        limit: pageLimit,
+        totalPages: Math.ceil(total / pageLimit),
+      }
     );
   }
 );
@@ -849,29 +907,76 @@ export const getPositionAssignmentList = asyncHandler(
 // GET ASSIGNMENT DETAILS
 export const getPositionAssignmentDetails = asyncHandler(
   async (req, res) => {
+    assertAdminAccess(req);
+
     const { id } = req.params;
 
     if (!isValidId(id)) {
       throw new ApiError(400, "Invalid assignment ID");
     }
 
-    const assignment = await MemberPositionAssignment.findById(id)
-      .populate("member", "name applicationNo phoneNumber avatar email address")
-      .populate("designation", "name nameHi code level maxMembers tenureMonths")
-      .populate("location.state", "name")
-      .populate("location.district", "name")
-      .populate("appointedBy", "name email")
-      .populate("approvedBy", "name email");
+    let assignmentDoc = await withAssignmentPopulates(
+      MemberPositionAssignment.findById(id)
+    ).lean();
 
-    if (!assignment) {
+    if (!assignmentDoc && isValidId(id)) {
+      const designationParam = req.query.designation;
+
+      if (designationParam && isValidId(designationParam)) {
+        assignmentDoc = await withAssignmentPopulates(
+          MemberPositionAssignment.findOne({
+            member: id,
+            designation: designationParam,
+          }).sort({ createdAt: -1 })
+        ).lean();
+      }
+
+      if (!assignmentDoc) {
+        assignmentDoc = await withAssignmentPopulates(
+          MemberPositionAssignment.findOne({ member: id }).sort({
+            createdAt: -1,
+          })
+        ).lean();
+      }
+    }
+
+    if (!assignmentDoc) {
       throw new ApiError(404, "Designation assignment not found");
     }
 
+    const assignment = serializeAssignment(
+      await hydrateAssignmentRefs(assignmentDoc)
+    );
+    const memberId = assignment.member?._id;
+
+    let assignmentHistory = [];
+
+    if (memberId) {
+      const historyRows = await withAssignmentPopulates(
+        MemberPositionAssignment.find({
+          member: memberId,
+          _id: { $ne: assignment._id },
+        })
+          .sort({ startDate: -1, createdAt: -1 })
+          .limit(50)
+          .lean()
+      );
+
+      assignmentHistory = await Promise.all(
+        historyRows.map((row) =>
+          hydrateAssignmentRefs(row).then(serializeAssignment)
+        )
+      );
+    }
+
     return ApiResponse(
-        res,
-        200,
-        "Designation assignment details fetched successfully",
-        assignment
+      res,
+      200,
+      "Designation assignment details fetched successfully",
+      {
+        assignment,
+        assignmentHistory,
+      }
     );
   }
 );
@@ -879,6 +984,8 @@ export const getPositionAssignmentDetails = asyncHandler(
 // END / COMPLETE / REMOVE / REPLACE ASSIGNMENT
 export const endPositionAssignment = asyncHandler(
   async (req, res) => {
+    assertAdminAccess(req);
+
     const { id } = req.params;
     const { status, endReason } = req.body;
 
@@ -912,17 +1019,17 @@ export const endPositionAssignment = asyncHandler(
 
     await assignment.save();
 
-    const updatedAssignment = await MemberPositionAssignment.findById(id)
-      .populate("member", "name applicationNo phoneNumber")
-      .populate("designation", "name code level")
-      .populate("appointedBy", "name email");
+    const updatedAssignment = serializeAssignment(
+      await withAssignmentPopulates(
+        MemberPositionAssignment.findById(id)
+      ).lean()
+    );
 
-    return res.status(200).json(
-      new ApiResponse(
-        200,
-        updatedAssignment,
-        "Designation appointment updated successfully"
-      )
+    return ApiResponse(
+      res,
+      200,
+      "Designation appointment updated successfully",
+      updatedAssignment
     );
   }
 );

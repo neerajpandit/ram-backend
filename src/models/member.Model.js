@@ -132,6 +132,28 @@ const memberSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+
+    membershipVerificationTokenHash: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
+      sparse: true,
+      unique: true,
+    },
+    membershipVerificationTokenEnc: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    membershipVerificationTokenIssuedAt: {
+      type: Date,
+      default: null,
+    },
+    membershipVerificationTokenRevokedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

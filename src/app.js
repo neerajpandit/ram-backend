@@ -28,8 +28,10 @@ const IS_PROD = process.env.NODE_ENV === "production";
 dotenv.config();
 const app = express();
 
-// Start the cron job for member statistics
-await startMemberStatisticsCron();
+// Start the cron job for member statistics (skipped during automated tests)
+if (process.env.NODE_ENV !== "test") {
+  await startMemberStatisticsCron();
+}
 
 app.use((req, res, next) => {
   next();
@@ -213,27 +215,45 @@ app.use((req, res, next) => {
 /* -------------------------
    SECURE STATIC FILES
 -------------------------- */
-app.use(
-  "/files",
-  verifyJWT,
-  express.static(path.join(__dirname, "public", "uploads"), {
-    dotfiles: "deny",
-    index: false,
-    fallthrough: false,
-    maxAge: 0,
-    setHeaders: (res) => {
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Content-Security-Policy", "default-src 'self'");
-      res.setHeader(
-        "Cache-Control",
-        "no-store, no-cache, must-revalidate, proxy-revalidate",
-      );
-      res.setHeader("Content-Disposition", "inline");
-      res.setHeader("Pragma", "no-cache");
-      res.setHeader("Expires", "0");
-    },
-  }),
-);
+// Member avatars are stored under public/uploads/avatar (see UPLOAD_DIR).
+app.get("/files/:filename", verifyJWT, (req, res) => {
+  try {
+    const { filename } = req.params;
+
+    if (!/^[A-Za-z0-9._-]{1,255}$/.test(filename)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid filename",
+      });
+    }
+
+    const safePath = resolveSafePath(UPLOAD_DIR, filename);
+
+    if (!fs.existsSync(safePath)) {
+      return res.status(404).json({
+        success: false,
+        message: "File not found",
+      });
+    }
+
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'self'");
+    res.setHeader(
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate, proxy-revalidate",
+    );
+    res.setHeader("Content-Disposition", "inline");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+
+    return res.sendFile(safePath);
+  } catch {
+    return res.status(403).json({
+      success: false,
+      message: "Forbidden",
+    });
+  }
+});
 
 /* -------------------------
    SAFE LOG FILE ACCESS

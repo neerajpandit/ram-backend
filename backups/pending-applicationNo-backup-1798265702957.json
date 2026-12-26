@@ -1,0 +1,33 @@
+{
+  "clearedAt": "2026-12-26T06:15:02.957Z",
+  "records": [
+    {
+      "_id": "6b2ba1ff1e4d16afb31cbea6",
+      "applicationNo": "RAM-MEM-202612-000011",
+      "fullName": "NP ji",
+      "phoneNumber": "6776545678",
+      "membershipStatus": "PENDING"
+    },
+    {
+      "_id": "6b2cdbea1ecb64c0d9e35119",
+      "applicationNo": "RAM-MEM-202612-000015",
+      "fullName": "jdfkjj",
+      "phoneNumber": "8765456700",
+      "membershipStatus": "PENDING"
+    },
+    {
+      "_id": "6b2cdf00a8375358edee2645",
+      "applicationNo": "RAM-MEM-202612-000016",
+      "fullName": "Bp shukla",
+      "phoneNumber": "9170288848",
+      "membershipStatus": "PENDING"
+    },
+    {
+      "_id": "6b2cdf70a8375358edee2663",
+      "applicationNo": "RAM-MEM-202612-000017",
+      "fullName": "Testji",
+      "phoneNumber": "6554878956",
+      "membershipStatus": "PENDING"
+    }
+  ]
+}

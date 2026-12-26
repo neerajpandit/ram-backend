@@ -42,8 +42,13 @@ export function errorHandler(err, req, res, next) {
   }
 
   // Default Internal Error
-  return res.status(err.status || 500).json({
+  const statusCode = err.statusCode || err.status || 500;
+
+  return res.status(statusCode).json({
     success: false,
     message: err.message || "Internal Server Error",
+    ...(Array.isArray(err.errors) && err.errors.length > 0
+      ? { missingFields: err.errors }
+      : {}),
   });
 }

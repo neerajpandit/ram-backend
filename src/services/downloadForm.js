@@ -154,7 +154,11 @@ MEMBER REGISTRATION FORM / सदस्य पंजीकरण प्रपत
 
 <tr>
 <td><b>Form Number / फॉर्म नंबर</b></td>
-<td>${member.formNumber || "-"}</td>
+<td>${
+    member.membershipStatus === "APPROVED" && member.applicationNo
+      ? member.applicationNo
+      : "-"
+  }</td>
 </tr>
 
 <tr>
@@ -301,7 +305,7 @@ export const downloadMemberForm = async (req, res) => {
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader(
     "Content-Disposition",
-    `attachment; filename=MemberForm_${member.formNumber}.pdf`,
+    `attachment; filename=MemberForm_${member.applicationNo || member._id}.pdf`,
   );
 
   res.end(pdfBuffer);

@@ -12,6 +12,10 @@ const IS_PROD = process.env.IS_SSL;
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import { Member } from "../models/member.Model.js";
+import {
+  assertValidMembershipStatus,
+  issueMemberApplicationNumber,
+} from "../utils/memberApplicationNumber.js";
 // import { verifyOtpService } from "../services/verifyOtpService.js";
 
 
@@ -701,35 +705,80 @@ export const currentUser = asyncHandler(async (req, res) => {
 
 export const updateUserByAdmin = asyncHandler(async (req, res) => {
   const { userId } = req.params;
-  const { fullName, username, email, phoneNumber, role, accountStatus, membershipStatus } = req.body;
-   
-  const user = await userAuth.findById(userId);
-  if (!user) {
-    return res.status(404).json({
-      success: false,
-      message: "User not found",
+  const {
+    fullName,
+    username,
+    email,
+    phoneNumber,
+    role,
+    accountStatus,
+    membershipStatus,
+  } = req.body;
+
+  if (!mongoose.isValidObjectId(userId)) {
+    throw new ApiError(400, "Invalid user ID");
+  }
+
+  const adminId = req.user?._id;
+  if (!adminId) {
+    throw new ApiError(401, "Unauthorized request");
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    await session.withTransaction(async () => {
+      const user = await userAuth.findById(userId).session(session);
+      if (!user) {
+        throw new ApiError(404, "User not found");
+      }
+
+      if (membershipStatus !== undefined) {
+        const member = await Member.findOne({ userAuth: userId }).session(session);
+        if (!member) {
+          throw new ApiError(404, "Member profile not found for this user");
+        }
+
+        const nextStatus = assertValidMembershipStatus(membershipStatus);
+
+        if (nextStatus === "APPROVED") {
+          member.membershipStatus = "APPROVED";
+          if (!String(member.applicationNo || "").trim()) {
+            await issueMemberApplicationNumber(member, {
+              session,
+              approvedBy: adminId,
+            });
+          } else {
+            if (!member.approvedBy) member.approvedBy = adminId;
+            if (!member.approvedAt) member.approvedAt = new Date();
+            await member.save({ session });
+          }
+        } else {
+          member.membershipStatus = nextStatus;
+          await member.save({ session });
+        }
+      }
+
+      user.fullName = fullName || user.fullName;
+      user.username = username || user.username;
+      user.email = email || user.email;
+      user.phoneNumber = phoneNumber || user.phoneNumber;
+      user.role = role !== undefined ? role : user.role;
+      user.accountStatus = accountStatus || user.accountStatus;
+      await user.save({ session });
     });
-  }
-  if(membershipStatus !== undefined) {
-    const member = await Member.findOne({ userAuth: userId });
-    if (!member) {
-      return res.status(404).json({
-        success: false,
-        message: "Member profile not found for this user",
-      });
-    }
-    member.membershipStatus = membershipStatus;
-    await member.save();
+  } finally {
+    await session.endSession();
   }
 
-  user.fullName = fullName || user.fullName;
-  user.username = username || user.username;
-  user.email = email || user.email;
-  user.phoneNumber = phoneNumber || user.phoneNumber;
-  user.role = role !== undefined ? role : user.role;
-  user.accountStatus = accountStatus || user.accountStatus;
+  const user = await userAuth
+    .findById(userId)
+    .select("-password -plainPassword -refreshToken");
 
-  await user.save();
+  const member = await Member.findOne({ userAuth: userId })
+    .populate("state", "nameEn nameHi code")
+    .populate("district", "nameEn nameHi code")
+    .populate("prakoshth", "nameEn nameHi");
 
-  return ApiResponse(res, 200, "User updated successfully", {});
+  return ApiResponse(res, 200, "User updated successfully", { user, member });
 });

@@ -6,7 +6,15 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon --trace-uncaught --trace-warnings index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/unit/*.test.js",
+    "test:integration": "node --test tests/integration/memberApproval.integration.test.js",
+    "test:http-approval": "NODE_ENV=test node --test tests/integration/updateUserApproval.http.integration.test.js",
+    "test:all": "NODE_ENV=test node --test tests/unit/*.test.js tests/integration/*.test.js",
+    "seed:up-districts": "node src/seed/seedUPDistricts.js",
+    "migrate:ensure-member-appno-index": "node src/scripts/ensureMemberApplicationNoIndex.js",
+    "migrate:ensure-district-index": "node src/scripts/ensureDistrictCompoundIndex.js",
+    "migrate:clear-pending-appno": "node src/scripts/clearPendingMemberApplicationNumbers.js",
+    "report:member-application-state": "node src/scripts/reportMemberApplicationState.js"
   },
   "author": "Neeraj Pandey",
   "license": "ISC",
@@ -36,6 +44,7 @@
     "nodemailer": "^8.0.2",
     "pdfkit": "^0.21.0",
     "puppeteer": "^24.38.0",
+    "qrcode": "^1.5.4",
     "razorpay": "^2.9.6",
     "sharp": "^0.34.5",
     "svg-captcha": "^1.4.0",
